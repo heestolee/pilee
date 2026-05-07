@@ -583,10 +583,24 @@ interface CaptureEntry {
 	path: string;
 	name: string;
 	source: string;
+	workspace: string;
 	time: string;
 	mtime: number;
 	size: number;
 	mime: string;
+}
+
+interface CaptureGroupEntry {
+	key: string;
+	label: string;
+	fallbackLabel: string;
+	workspace: string;
+	ticket: string;
+	title: string;
+	source: "jira" | "session" | "frame" | "workspace" | "unclassified";
+	captures: CaptureEntry[];
+	latestMtime: number;
+	latestTime: string;
 }
 
 interface ArtifactBrowserData {
@@ -740,6 +754,12 @@ function uniqueExistingDirs(dirs: Array<{ dir: string; source: string }>): Array
 	return results;
 }
 
+function workspaceFromCapturePath(root: string, filePath: string): string {
+	const [first] = path.relative(root, filePath).split(path.sep).filter(Boolean);
+	if (!first || first === path.basename(filePath)) return "";
+	return first;
+}
+
 function walkMediaFiles(root: string, source: string, maxDepth = 8): CaptureEntry[] {
 	const results: CaptureEntry[] = [];
 	const visit = (dir: string, depth: number) => {
@@ -762,6 +782,7 @@ function walkMediaFiles(root: string, source: string, maxDepth = 8): CaptureEntr
 					path: fp,
 					name: path.relative(root, fp) || entry.name,
 					source,
+					workspace: workspaceFromCapturePath(root, fp),
 					time: formatMtime(stat.mtimeMs),
 					mtime: stat.mtimeMs,
 					size: stat.size,
@@ -787,6 +808,125 @@ function collectCaptureMedia(cwd: string): CaptureEntry[] {
 		}
 	}
 	return [...byPath.values()].sort((a, b) => b.mtime - a.mtime).slice(0, 80);
+}
+
+function parseTicketAndTitle(value: string): { ticket: string; title: string } {
+	const ticket = value.match(/([A-Z]+-\d+)/)?.[1] ?? "";
+	let title = value
+		.replace(/^\s*\[[A-Z]+-\d+\]\s*/, "")
+		.replace(/[()\[\]]/g, " ")
+		.replace(/\b[A-Z]+-\d+\b/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	if (title === ticket) title = "";
+	return { ticket, title };
+}
+
+function firstNonEmpty(...values: Array<string | undefined>): string {
+	return values.find((value) => value && value.trim())?.trim() ?? "";
+}
+
+function isMeaningfulSessionTitle(value: string): boolean {
+	const normalized = value.trim().toLowerCase();
+	return Boolean(normalized) && !["untitled", "(untitled)", "새 세션"].includes(normalized);
+}
+
+function readJsonFile(filePath: string): Record<string, unknown> | null {
+	try { return JSON.parse(fs.readFileSync(filePath, "utf-8")) as Record<string, unknown>; } catch { return null; }
+}
+
+function worktreeInfoForWorkspace(workspace: string): { ticket: string; title: string; note: string } {
+	if (!workspace) return { ticket: "", title: "", note: "" };
+	const candidates = [
+		path.join(os.homedir(), "pilee-workspaces", "product", workspace, ".pi"),
+		path.join(os.homedir(), "pilee-workspaces", "lambda", workspace, ".pi"),
+		path.join(os.homedir(), "pilee-workspaces", workspace, ".pi"),
+	];
+	for (const dir of candidates) {
+		if (!fs.existsSync(dir)) continue;
+		const meta = readJsonFile(path.join(dir, "worktree-meta.json"));
+		const note = typeof meta?.note === "string" ? meta.note : "";
+		let parsed = parseTicketAndTitle(note);
+		for (const contextName of ["conductor-context.loaded.md", "conductor-context.md"]) {
+			const contextPath = path.join(dir, contextName);
+			if (!fs.existsSync(contextPath)) continue;
+			try {
+				const content = fs.readFileSync(contextPath, "utf-8");
+				const pr = content.match(/\|\s*PR\s*\|\s*\[([A-Z]+-\d+)\]\s*([^|`]+?)\s*\|/);
+				if (pr) parsed = { ticket: pr[1], title: pr[2].trim() };
+			} catch {}
+		}
+		return { ticket: parsed.ticket, title: parsed.title, note };
+	}
+	return { ticket: "", title: "", note: "" };
+}
+
+function latestSessionTitleForWorkspace(workspace: string): string {
+	if (!workspace) return "";
+	const sessionsDir = path.join(os.homedir(), ".pi", "agent", "sessions", `--Users-changheelee-pilee-workspaces-product-${workspace}--`);
+	if (!fs.existsSync(sessionsDir)) return "";
+	try {
+		const files = fs.readdirSync(sessionsDir)
+			.filter((file) => file.endsWith(".jsonl"))
+			.map((file) => path.join(sessionsDir, file))
+			.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
+			.slice(0, 12);
+		for (const file of files) {
+			const lines = fs.readFileSync(file, "utf-8").split(/\r?\n/).slice(0, 60);
+			for (const line of lines) {
+				if (!line.includes('"type":"session_info"')) continue;
+				try {
+					const parsed = JSON.parse(line) as { name?: string };
+					const name = typeof parsed.name === "string" ? parsed.name.trim() : "";
+					if (isMeaningfulSessionTitle(name)) return name;
+				} catch {}
+			}
+		}
+	} catch {}
+	return "";
+}
+
+function frameTitleForWorkspace(workspace: string, frames: FrameTranscriptEntry[]): string {
+	if (!workspace) return "";
+	const lower = workspace.toLowerCase();
+	const frame = frames.find((item) => `${item.title} ${item.identity}`.toLowerCase().includes(lower));
+	return frame ? firstNonEmpty(frame.identity, frame.title) : "";
+}
+
+function buildCaptureGroups(captures: CaptureEntry[], frames: FrameTranscriptEntry[]): CaptureGroupEntry[] {
+	const byWorkspace = new Map<string, CaptureEntry[]>();
+	for (const capture of captures) {
+		const key = capture.workspace || "__unclassified__";
+		const list = byWorkspace.get(key) ?? [];
+		list.push(capture);
+		byWorkspace.set(key, list);
+	}
+	const groups: CaptureGroupEntry[] = [];
+	for (const [key, groupCaptures] of byWorkspace) {
+		const workspace = key === "__unclassified__" ? "" : key;
+		const latestMtime = Math.max(...groupCaptures.map((item) => item.mtime));
+		if (!workspace) {
+			groups.push({ key, label: "미분류", fallbackLabel: "미분류", workspace: "", ticket: "", title: "", source: "unclassified", captures: groupCaptures.sort((a, b) => b.mtime - a.mtime), latestMtime, latestTime: formatMtime(latestMtime) });
+			continue;
+		}
+		const worktree = worktreeInfoForWorkspace(workspace);
+		const sessionTitle = latestSessionTitleForWorkspace(workspace);
+		const frameTitle = frameTitleForWorkspace(workspace, frames);
+		const ticket = worktree.ticket;
+		const title = firstNonEmpty(worktree.title, sessionTitle, frameTitle);
+		const label = ticket && title
+			? `${ticket} · ${title}`
+			: ticket
+				? `${ticket} · ${workspace}`
+				: title || workspace;
+		const source: CaptureGroupEntry["source"] = ticket ? "jira" : sessionTitle ? "session" : frameTitle ? "frame" : "workspace";
+		groups.push({ key, label, fallbackLabel: workspace, workspace, ticket, title, source, captures: groupCaptures.sort((a, b) => b.mtime - a.mtime), latestMtime, latestTime: formatMtime(latestMtime) });
+	}
+	return groups.sort((a, b) => {
+		if (a.source === "unclassified" && b.source !== "unclassified") return 1;
+		if (b.source === "unclassified" && a.source !== "unclassified") return -1;
+		return b.latestMtime - a.latestMtime;
+	});
 }
 
 function fileHref(filePath: string): string {
