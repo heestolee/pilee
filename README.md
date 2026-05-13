@@ -107,6 +107,19 @@ conductor.db:       1.8GB (315K 메시지, 단일 SQLite)
             - 미검증 항목 있으면 PR 진행 차단
 ```
 
+### Atomic evidence workflow
+
+pilee는 긴 context를 오래 들고 가는 것보다, 작업을 작은 claim/slice로 쪼개고 각 claim을 evidence로 닫는 것을 우선한다.
+
+```
+Frame        → claim/slice 합의
+Worker       → 한 slice 최소 구현
+Verify       → claim/evidence 판정
+Final-check  → 완료 주장 재검증
+```
+
+도구 호출 성공은 사용자 성공이 아니다. UI/TUI/렌더링/리포트 claim은 실제 화면, artifact, 캡처로 닫아야 한다.
+
 ### subagent 위임 패턴
 
 ```
