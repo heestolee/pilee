@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import { Container, Spacer, Text, truncateToWidth, visibleWidth } from "@mariozechner/pi-tui";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Container, Spacer, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { truncatePlainToWidth } from "../utils/format-utils.ts";
 
 const PATCH_STATE_KEY = Symbol.for("pilee.tool-group-renderer.patch-state");
@@ -26,8 +26,8 @@ function piInteractiveBaseCandidates(): string[] {
 	].filter((value): value is string => Boolean(value));
 	for (const root of entrypointRoots) candidates.push(join(root, "dist", "modes", "interactive"));
 	candidates.push(join(dirname(process.execPath), "..", "lib", "node_modules", "@mariozechner", "pi-coding-agent", "dist", "modes", "interactive"));
-	candidates.push("/usr/local/lib/node_modules/@mariozechner/pi-coding-agent/dist/modes/interactive");
-	candidates.push("/opt/homebrew/lib/node_modules/@mariozechner/pi-coding-agent/dist/modes/interactive");
+	candidates.push("/usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive");
+	candidates.push("/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive");
 	return [...new Set(candidates.map((candidate) => resolve(candidate)))];
 }
 

@@ -8,8 +8,8 @@ import {
 	type BashToolDetails,
 	type ExtensionAPI,
 	type Theme,
-} from "@mariozechner/pi-coding-agent";
-import { Text, truncateToWidth, type Component } from "@mariozechner/pi-tui";
+} from "@earendil-works/pi-coding-agent";
+import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { analyzeValidationFanout, formatValidationFanoutGuardBlock } from "./fanout-guard.ts";
 

@@ -1,5 +1,5 @@
-import type { ExtensionAPI, Theme } from "@mariozechner/pi-coding-agent";
-import { Input, Key, matchesKey, Text, truncateToWidth, visibleWidth, type Focusable } from "@mariozechner/pi-tui";
+import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import { Input, Key, matchesKey, Text, truncateToWidth, visibleWidth, type Focusable } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 type TuiAskStatus = "submitted" | "cancelled" | "unavailable" | "invalid";

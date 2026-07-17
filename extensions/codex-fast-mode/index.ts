@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { streamSimpleOpenAICodexResponses } from "@mariozechner/pi-ai";
-import type { ExtensionAPI, Model } from "@mariozechner/pi-coding-agent";
+import { streamSimpleOpenAICodexResponses } from "@earendil-works/pi-ai";
+import type { ExtensionAPI, Model } from "@earendil-works/pi-coding-agent";
 
 const DEFAULT_STATE_FILE = join(homedir(), ".pi", "agent", "state", "codex-fast-mode.json");
 export const SUPPORTED_CODEX_PROVIDER = "openai-codex";

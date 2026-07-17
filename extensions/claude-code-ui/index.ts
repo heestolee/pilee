@@ -1,13 +1,13 @@
 import path from "node:path";
-import type { ExtensionAPI, ExtensionContext, Theme } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
 	defineTool,
 	createReadToolDefinition,
 	createBashToolDefinition,
 	createEditToolDefinition,
 	createWriteToolDefinition,
-} from "@mariozechner/pi-coding-agent";
-import { Container, Text, truncateToWidth, visibleWidth } from "@mariozechner/pi-tui";
+} from "@earendil-works/pi-coding-agent";
+import { Container, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 const ANSI_RESET_BG = "\x1b[49m";
 

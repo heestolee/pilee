@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { ExtensionContext } from "@mariozechner/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolveTaskWorkUnit, resolveWorkUnit } from "../utils/work-context.ts";
 
 export type ScreensaverTaskStatus = "pending" | "in_progress" | "completed" | "blocked" | "deleted" | "rejected" | "deprioritized" | "superseded" | string;

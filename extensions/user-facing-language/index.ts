@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export const LANGUAGE_POLICY_MARKER = "<!-- pilee-user-facing-language-policy -->";
 

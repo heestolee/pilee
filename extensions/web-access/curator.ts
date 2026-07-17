@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { platform } from "node:os";
-import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getGlimpseOpen, type GlimpseOpen, type GlimpseWindow } from "../utils/glimpse.ts";
 import { startCuratorServer, type CuratorServerHandle } from "./curator-server.js";
 import { buildDeterministicSummary, generateSummaryDraft, rewriteSearchQuery } from "./summary-review.js";

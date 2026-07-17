@@ -1,5 +1,5 @@
 // Adapted from github.com/jonghakseo/my-pi's edit side-by-side renderer.
-import { truncateToWidth, visibleWidth } from "@mariozechner/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 export type EditDiffColor =
 	| "dim"

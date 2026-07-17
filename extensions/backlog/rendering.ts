@@ -1,4 +1,4 @@
-import { truncateToWidth, visibleWidth } from "@mariozechner/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 export const BACKLOG_OVERLAY_OPTIONS = { width: "90%", maxHeight: "90%", anchor: "center" } as const;
 export const BACKLOG_OVERLAY_BG = "\u001b[48;2;37;41;45m";

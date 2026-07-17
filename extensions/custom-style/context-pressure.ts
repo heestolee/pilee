@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getAgentDir } from "@mariozechner/pi-coding-agent";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
 const DEFAULT_COMPACTION_ENABLED = true;
 const DEFAULT_COMPACTION_RESERVE_TOKENS = 16_384;

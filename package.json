@@ -59,9 +59,9 @@
     "test:test-refine": "node scripts/run-typescript-test.mjs extensions/test-refine/index.test.ts extensions/test-refine/index.e2e.test.ts"
   },
   "dependencies": {
-    "@mariozechner/pi-ai": "^0.70.0",
-    "@mariozechner/pi-coding-agent": "^0.70.6",
-    "@mariozechner/pi-tui": "^0.70.6",
+    "@earendil-works/pi-ai": "^0.70.0",
+    "@earendil-works/pi-coding-agent": "^0.70.6",
+    "@earendil-works/pi-tui": "^0.70.6",
     "@modelcontextprotocol/sdk": "^1.25.0",
     "@mozilla/readability": "^0.5.0",
     "@xterm/addon-serialize": "^0.14.0",

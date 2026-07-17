@@ -1,5 +1,5 @@
 // Adapted from github.com/jonghakseo/my-pi's interactive-shell extension.
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { setupBackgroundWidget } from "./background-widget.ts";
 import type { InteractiveShellConfig } from "./config.ts";
 import { loadConfig } from "./config.ts";

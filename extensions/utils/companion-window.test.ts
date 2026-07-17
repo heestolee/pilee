@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { platform } from "node:os";
 import test from "node:test";
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	__resetCompanionWindowStateForTesting,
 	__setCompanionWindowOpenForTesting,
