@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 import { Type } from "typebox";
 import { parseSubagentCommandVerb } from "../subagent/cli.ts";
+import { stagedDiffSummary, type StagedDiffSummary } from "./commit-scope.ts";
 import { loadWorkflowGuardProfiles } from "../utils/private-profiles.ts";
 import {
 	appendWorkspaceAuthorizationEvent,
@@ -34,6 +35,8 @@ interface AdaptiveThinkingEscalation {
 }
 
 interface GuardState {
+	normalMergeApproval?: { cwd: string; identity: string; request: string; expiresAt: number; consumed: boolean };
+	commitInspectionError?: string;
 	prompt: string;
 	intent: Intent;
 	weight: WorkflowWeight;
@@ -58,17 +61,6 @@ interface GuardState {
 	workspaceAuthorization: WorkspaceAuthorizationProvenance;
 	createdAt: string;
 	sessionFile?: string;
-}
-
-interface StagedDiffSummary {
-	files: string[];
-	fileCount: number;
-	added: number;
-	deleted: number;
-	areas: string[];
-	binaryFiles: number;
-	large: boolean;
-	reason: string;
 }
 
 interface AuditEntry {
@@ -1123,42 +1115,43 @@ function isExplicitCommitBypass(command: string): boolean {
 	return /WORKFLOW_GUARD_ALLOW_LARGE_COMMIT=1|workflow-guard:allow-large-commit|workflow_guard:allow_large_commit/.test(command);
 }
 
-function areaForPath(path: string): string {
-	const parts = path.split("/").filter(Boolean);
-	if (parts.length <= 1) return parts[0] || path;
-	if (["extensions", "skills", "docs"].includes(parts[0])) return `${parts[0]}/${parts[1]}`;
-	return parts[0];
+function normalMergeCommitRequested(prompt: string): boolean {
+	const clauses = extractAuthoritativeRequest(prompt).replace(/(?:다시\s*)?되묻지\s*않아도\s*되니/gu, "").split(/[\n.!?。！？]/u);
+	const denied = /(?:하지|금지|말고|말아|취소|철회|않|안\s*(?:해|하|저장|커밋|승인)|\b(?:not|never|don't|deny|reject|revoke|cancel)\b)/iu;
+	if (clauses.some((clause) => /(?:커밋|승인|commit|approval)/iu.test(clause) && denied.test(clause))) return false;
+	return clauses.some((clause) => {
+		if (!/(?:병합\s*커밋|merge\s+commit)/iu.test(clause)) return false;
+		if (/(?:대신|아닌|분리|여부|맞는지|문구|설명|\b(?:instead|split|whether|explain)\b)/iu.test(clause)) return false;
+		return /병합\s*커밋(?:을|만|까지)?(?:\s*(?:푸시|push)까지)?\s*(?:진행|저장|완료)?\s*해(?:줘|주세요)\s*$/iu.test(clause)
+			|| /(?:저장|커밋|완료|승인)\s*(?:해(?:줘|주세요)?|하라|하세요|한다|합니다|하자)\s*$/u.test(clause)
+			|| /^\s*(?:please\s+)?(?:save|create|finish|approve)\b.+\bmerge\s+commit\b\s*$/iu.test(clause);
+	});
 }
 
-async function stagedDiffSummary(pi: ExtensionAPI, cwd: string): Promise<StagedDiffSummary | null> {
-	const filesResult = await pi.exec("git", ["diff", "--cached", "--name-only"], { cwd });
-	if (filesResult.code !== 0) return null;
-	const files = (filesResult.stdout ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
-	if (files.length === 0) return { files, fileCount: 0, added: 0, deleted: 0, areas: [], binaryFiles: 0, large: false, reason: "no staged files" };
+function normalMergeApprovalMatches(state: GuardState, summary: StagedDiffSummary, cwd: string): boolean {
+	const approval = state.normalMergeApproval;
+	return Boolean(approval && !approval.consumed && approval.request === state.prompt && approval.cwd === cwd
+		&& approval.identity === summary.identity && approval.expiresAt > Date.now() && summary.merge && summary.binaryFiles === 0);
+}
 
-	const numstatResult = await pi.exec("git", ["diff", "--cached", "--numstat"], { cwd });
-	let added = 0;
-	let deleted = 0;
-	let binaryFiles = 0;
-	if (numstatResult.code === 0) {
-		for (const line of (numstatResult.stdout ?? "").split("\n")) {
-			const [a, d] = line.split("\t");
-			if (!a && !d) continue;
-			if (a === "-" || d === "-") {
-				binaryFiles++;
-				continue;
-			}
-			added += Number.parseInt(a || "0", 10) || 0;
-			deleted += Number.parseInt(d || "0", 10) || 0;
-		}
+// Snapshot approvals cannot cover shell-side staging, path commits, or an ambiguous repository selector.
+function indexCommitCwd(command: string, cwd: string): string {
+	const commands = shellCommandTokens(command);
+	if (commands.length !== 1) throw new Error("stage/commit/push separately: preflight blocks the entire shell command; earlier git add has not run");
+	const tokens = [...commands[0]];
+	while (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0] ?? "")) {
+		if (!/^GIT_OPTIONAL_LOCKS=[01]$/.test(tokens.shift()!)) throw new Error("unsupported commit environment: repository/index overrides cannot use a snapshot approval");
 	}
-	const areas = [...new Set(files.map(areaForPath))].sort();
-	const total = added + deleted;
-	const large = files.length > 8 || total > 700 || (areas.length > 3 && files.length > 4);
-	const reason = large
-		? `staged diff is large: ${files.length} files, +${added}/-${deleted}, ${areas.length} areas`
-		: `staged diff is small: ${files.length} files, +${added}/-${deleted}, ${areas.length} areas`;
-	return { files, fileCount: files.length, added, deleted, areas, binaryFiles, large, reason };
+	if (tokens.shift() !== "git") throw new Error("unsupported commit command wrapper; use direct git commit");
+	while (tokens[0] === "-C") { tokens.shift(); const path = tokens.shift(); if (!path) throw new Error("invalid git -C target"); cwd = resolve(cwd, path); }
+	if (tokens.shift() !== "commit") throw new Error("unsupported commit repository/options; use git -C <repo> commit");
+	while (tokens.length) {
+		const option = tokens.shift()!;
+		if (option === "-m" || option === "--message" || option === "-F" || option === "--file") { if (!tokens.shift()) throw new Error("missing commit message argument"); continue; }
+		if (["--no-verify", "--allow-empty", "--signoff", "-s", "--no-gpg-sign", "--quiet", "-q"].includes(option) || /^(?:--message|--file)=/.test(option)) continue;
+		throw new Error("unsupported commit scope: stage changes first, then use an index-only git commit -m <message>");
+	}
+	return cwd;
 }
 
 function formatLargeCommitBlock(summary: StagedDiffSummary): string {
@@ -1417,9 +1410,17 @@ export default function workflowGuard(
 	const trustedInternalPullRequestRepositories = options.trustedInternalPullRequestRepositories
 		?? loadWorkflowGuardProfiles().flatMap((profile) => profile.trustedInternalPullRequestRepositories ?? []);
 	const adaptiveThinkingBySession = new Map<string, AdaptiveThinkingEscalation>();
+	const activeNormalMergeApprovals = new Map<string, NonNullable<GuardState["normalMergeApproval"]>>();
+
+	pi.on("session_tree", (_event, ctx) => {
+		activeNormalMergeApprovals.delete(sessionKey(ctx));
+		const state = guardBySession.get(sessionKey(ctx));
+		if (state) state.normalMergeApproval = undefined;
+	});
 
 	pi.on("before_agent_start", async (event, ctx) => {
 		const key = sessionKey(ctx);
+		activeNormalMergeApprovals.delete(key);
 		const sessionFile = ctx.sessionManager?.getSessionFile?.();
 		const restoredAuthorization = restoreWorkspaceAuthorization(activeSessionEntries(ctx));
 		const leafId = ctx.sessionManager?.getLeafId?.();
@@ -1435,6 +1436,17 @@ export default function workflowGuard(
 		if (state.explicitPrAction && !state.explicitIssueAction) {
 			const repository = await publishRepository(pi, ctx.cwd, event.prompt);
 			if (isTrustedInternalPullRequestRepository(repository, trustedInternalPullRequestRepositories)) markTrustedInternalPullRequest(state, repository!);
+		}
+		if (state.intent !== "status_note" && normalMergeCommitRequested(state.prompt)) {
+			try {
+				const summary = await stagedDiffSummary(pi, ctx.cwd);
+				if (summary?.merge && summary.binaryFiles === 0) state.normalMergeApproval = {
+					cwd: ctx.cwd, identity: summary.identity, request: state.prompt, expiresAt: Date.now() + 15 * 60_000, consumed: false,
+				};
+				if (state.normalMergeApproval) activeNormalMergeApprovals.set(key, state.normalMergeApproval);
+			} catch (error) {
+				state.commitInspectionError = error instanceof Error ? error.message : String(error);
+			}
 		}
 		const adaptiveThinking = maybeEscalateAdaptiveThinking(pi, ctx, key, state, adaptiveThinkingBySession);
 		const ultraMode = pi.getThinkingLevel() === "ultra";
@@ -1458,6 +1470,7 @@ export default function workflowGuard(
 	});
 
 	pi.on("session_shutdown", async (_event, ctx) => {
+		activeNormalMergeApprovals.delete(sessionKey(ctx));
 		restoreAdaptiveThinking(pi, sessionKey(ctx), adaptiveThinkingBySession);
 	});
 
@@ -1512,6 +1525,7 @@ export default function workflowGuard(
 			if (isDeepContextPath(path)) return { block: true, reason: heavyToolBlockReason(state, "deep context read") };
 		}
 
+		let pendingNormalMergeApproval = false;
 		if (event.toolName === "bash") {
 			const command = String(event.input?.command ?? "");
 			const directWorktreeAddCount = gitWorktreeAddCommandCount(command);
@@ -1548,17 +1562,31 @@ export default function workflowGuard(
 			if (state.weight === "light" && !state.explicitHeavy && !state.auditRequired && isDeepContextMiningCommand(command)) {
 				return { block: true, reason: heavyToolBlockReason(state, "deep context mining") };
 			}
-			if (isHighRiskBashMutation(command) && !directWorktreeAdd) {
+			if (isGitCommitCommand(command)) {
+				try {
+					// Keep the legacy ordinary compound-command path; merge approvals are always index-only.
+					const compound = shellCommandTokens(command).length !== 1;
+					const targetCwd = compound && !state.normalMergeApproval ? ctx.cwd : indexCommitCwd(command, ctx.cwd);
+					const summary = await stagedDiffSummary(pi, targetCwd);
+					if (summary?.merge && compound) indexCommitCwd(command, ctx.cwd);
+					if (summary) pendingNormalMergeApproval = activeNormalMergeApprovals.get(sessionKey(ctx)) === state.normalMergeApproval
+						&& normalMergeApprovalMatches(state, summary, targetCwd);
+					if (normalMergeCommitRequested(state.prompt) && !pendingNormalMergeApproval) return {
+						block: true, reason: `workflow_guard blocked git commit: 정상 병합 승인이 현재 대상·부모·index와 다르거나 만료/소비됐습니다. ${summary?.reason ?? "검사 결과 없음"}. No command in this bash call has executed.`,
+					};
+					if (summary?.large && !state.explicitSingleCommit && !isExplicitCommitBypass(command)) return { block: true, reason: formatLargeCommitBlock(summary) };
+					const commitCard = targetCwd === ctx.cwd ? card : loadOrDeriveWorkContext(targetCwd, ctx.sessionManager?.getSessionFile?.());
+					if (commitCard && summary?.files.length && !/WORK_CONTEXT_ALLOW_SCOPE=1|work-context:allow-scope/.test(command)) {
+						const result = gateWorkContext(commitCard, { action: "commit", paths: summary.files, requireSlice: state.weight === "standard" || state.weight === "full" });
+						if (result.level === "block") return { block: true, reason: formatWorkContextBlock(result, "git commit") };
+					}
+				} catch (error) {
+					return { block: true, reason: `workflow_guard blocked git commit: ${error instanceof Error ? error.message : String(error)}. No command in this bash call has executed.` };
+				}
+			}
+			if (isHighRiskBashMutation(command) && !directWorktreeAdd && !pendingNormalMergeApproval) {
 				const reason = highRiskMutationBlockReason(state, "bash mutation");
 				if (reason) return { block: true, reason };
-			}
-			if (isGitCommitCommand(command) && !state.explicitSingleCommit && !isExplicitCommitBypass(command)) {
-				const summary = await stagedDiffSummary(pi, ctx.cwd);
-				if (summary?.large) return { block: true, reason: formatLargeCommitBlock(summary) };
-				if (card && summary?.files.length && !/WORK_CONTEXT_ALLOW_SCOPE=1|work-context:allow-scope/.test(command)) {
-					const result = gateWorkContext(card, { action: "commit", paths: summary.files, requireSlice: state.weight === "standard" || state.weight === "full" });
-					if (result.level === "block") return { block: true, reason: formatWorkContextBlock(result, "git commit") };
-				}
 			}
 		}
 
@@ -1572,6 +1600,10 @@ export default function workflowGuard(
 					return { block: true, reason: heavyToolBlockReason(state, "subagent fan-out") };
 				}
 			}
+		}
+		if (pendingNormalMergeApproval) {
+			state.normalMergeApproval!.consumed = true;
+			activeNormalMergeApprovals.delete(sessionKey(ctx));
 		}
 		return undefined;
 	});
