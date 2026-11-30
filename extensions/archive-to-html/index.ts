@@ -22,6 +22,8 @@ const SHOW_REPORT_SESSION_EXPORT_DIR = path.join(SESSION_EXPORT_DIR, "show-repor
 const NORMALIZED_CONDUCTOR_SESSION_DIR = path.join(SHOW_REPORT_SESSION_EXPORT_DIR, "normalized");
 const FORK_PANEL_RECENT_PATH = path.join(os.homedir(), ".pi", "agent", "fork-panel", "recent.json");
 const SESSION_CLASSIFICATION_DIR = path.join(os.homedir(), ".pi", "agent", "state", "session-classification");
+// /wt prune이 지운 worktree의 작업 기록·캡처를 <저장소>/<worktree> 구조로 보관하는 곳
+const WORKTREE_ARCHIVE_DIR = path.join(os.homedir(), ".pi", "agent", "worktree-archive");
 const SESSION_CLASSIFICATION_CATEGORY_OPTIONS = [
 	"pilee 개선",
 	"제품 업무",
@@ -1309,26 +1311,35 @@ function existingRealDirs(dirs: Array<{ dir: string; source: string }>): Array<{
 	return results;
 }
 
+function archivedWorktreeRootProfiles(): Array<{ repo: string; path: string }> {
+	try {
+		return fs.readdirSync(WORKTREE_ARCHIVE_DIR)
+			.filter((repo) => fs.statSync(path.join(WORKTREE_ARCHIVE_DIR, repo)).isDirectory())
+			.map((repo) => ({ repo, path: path.join(WORKTREE_ARCHIVE_DIR, repo) }));
+	} catch {
+		return [];
+	}
+}
+
 function collectWorktreeRoots(): WorktreeRootEntry[] {
 	const roots: WorktreeRootEntry[] = [];
 	const seen = new Set<string>();
-	for (const profile of loadArtifactBrowserProfiles()) {
-		for (const rootProfile of profile.worktreeRoots ?? []) {
-			const repoRoot = expandProfileTemplate(rootProfile.path, { repo: rootProfile.repo });
-			if (!fs.existsSync(repoRoot)) continue;
-			try {
-				for (const workspace of fs.readdirSync(repoRoot)) {
-					const workspacePath = path.join(repoRoot, workspace);
-					const piDir = path.join(workspacePath, ".pi");
-					if (!fs.existsSync(workspacePath) || !fs.statSync(workspacePath).isDirectory()) continue;
-					if (!fs.existsSync(piDir) && !fs.existsSync(path.join(workspacePath, ".context"))) continue;
-					const key = fs.realpathSync(workspacePath);
-					if (seen.has(key)) continue;
-					seen.add(key);
-					roots.push({ repo: rootProfile.repo, workspace, workspacePath, piDir });
-				}
-			} catch {}
-		}
+	const rootProfiles = [...loadArtifactBrowserProfiles().flatMap((profile) => profile.worktreeRoots ?? []), ...archivedWorktreeRootProfiles()];
+	for (const rootProfile of rootProfiles) {
+		const repoRoot = expandProfileTemplate(rootProfile.path, { repo: rootProfile.repo });
+		if (!fs.existsSync(repoRoot)) continue;
+		try {
+			for (const workspace of fs.readdirSync(repoRoot)) {
+				const workspacePath = path.join(repoRoot, workspace);
+				const piDir = path.join(workspacePath, ".pi");
+				if (!fs.existsSync(workspacePath) || !fs.statSync(workspacePath).isDirectory()) continue;
+				if (!fs.existsSync(piDir) && !fs.existsSync(path.join(workspacePath, ".context"))) continue;
+				const key = fs.realpathSync(workspacePath);
+				if (seen.has(key)) continue;
+				seen.add(key);
+				roots.push({ repo: rootProfile.repo, workspace, workspacePath, piDir });
+			}
+		} catch {}
 	}
 	return roots;
 }
@@ -3682,3 +3693,5 @@ function archiveWidget(event: ToolResultEvent, ctx: ExtensionContext) {
 		// wrap/write failed — silently skip
 	}
 }
+
+export const __archiveForTests = { collectWorktreeRoots };

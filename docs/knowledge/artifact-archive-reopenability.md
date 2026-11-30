@@ -36,8 +36,8 @@ source:
   - user-direction:2026-05-25-session-body-search
   - user-direction:2026-05-26-session-search-revive-actions
   - user-direction:2026-10-18-local-file-tui-preview
-reviewed_at: 2026-06-02
-reviewed_commit: ce5e875d9e49a3a0b93215894e525b1933c6a145
+reviewed_at: 2026-11-30
+reviewed_commit: ad0c79abaf3ff76aef7a28b40f6fb0bd12da8d38
 related:
   - live-artifact-preview-pattern
   - backlog-source-session-provenance
@@ -90,6 +90,8 @@ artifact 종류가 늘어나면 한 목록에 섞지 않습니다. `/archive`는
 7. 캡처 / 미디어 — 아직 리포트로 묶이지 않았거나 원본 확인이 필요한 PNG/JPEG/GIF/WebP/SVG evidence입니다.
 
 이 구분은 “작업 단위 이력”, “판정이 있는 리포트”, “생각 과정 전문”, “해석 전 원자료”, “외부 tool 원문 snapshot”을 섞지 않기 위한 정보 구조입니다.
+
+worktree를 정리해도 그 안의 산출물은 계속 열려야 합니다. `/wt prune`이 `~/.pi/agent/worktree-archive/<repo>/<name>/`로 옮긴 `.pi`·`.context`는 profile의 worktree 경로와 같은 방식으로 읽어, 정리 전과 같은 작업 단위로 보여 줍니다.
 
 ## Session Body Search Rule
 
