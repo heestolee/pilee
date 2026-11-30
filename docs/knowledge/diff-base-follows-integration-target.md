@@ -33,7 +33,7 @@ Diff review의 비교 기준은 저장소의 기본 branch가 아니라 **현재
 1. 사용자가 명시한 `--base <branch>`
 2. 현재 branch의 열린 PR `baseRefName`
 3. 현재 branch와 이름이 일치하는 worktree metadata `baseBranch`
-4. hotfix/hotfeature 같은 명시적 branch 규칙
+4. hotfix/hotfeature 같은 명시적 branch 규칙 (production 브랜치를 따로 두는 저장소에서만. trunk 저장소에 남아 있는 옛 `origin/production` ref로 추론하지 않습니다)
 5. `origin/HEAD`
 6. 일반적인 default branch fallback
 

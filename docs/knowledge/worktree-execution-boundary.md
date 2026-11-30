@@ -51,6 +51,10 @@ worktree 안에서 만든 검증 리포트, frame, local context는 해당 workt
 
 Capture media는 workspace별로 group화될 수 있고, label은 worktree metadata, session title, Frame identity에서 보강될 수 있습니다. 이 label은 탐색 affordance일 뿐이며, 어떤 branch/diff를 검증했는지의 실행 경계는 여전히 worktree와 report 기준 커밋이 결정합니다.
 
+## Cleanup Rule
+
+실행 경계는 다 쓰면 거둡니다. 다만 정리는 남는 것이 없을 때만 합니다. 커밋이 모두 기준 브랜치(release 저장소는 production 포함)에 들어갔거나 마지막 커밋 그대로 PR이 머지됐고, 미커밋 변경이 없고, 열린 Pi 패널이 그 경계를 쓰지 않아야 합니다. 머지 PR이 있어도 로컬에 그 뒤 커밋이 더 있으면 유지합니다. 날짜나 원격 브랜치 삭제 여부만으로 지우지 않고, 유지하는 경계는 이유를 함께 보여 줍니다. 지울 때는 worktree 기록과 로컬 브랜치를 같이 정리하고, 세션 기록은 보존합니다.
+
 ## Failure Mode
 
 실행 경계 없이 cwd만 바꿔 작업하면 세션 맥락, 브랜치, 검증 산출물이 서로 섞입니다. 새 panel open이나 READY가 실패했는데 current-panel `switchSession`으로 몰래 대체하면 사용자가 보존하려던 source conversation을 빼앗습니다. 반대로 current-panel switch가 명시됐는데 sibling panel을 만들면 사용자가 고른 위치를 어깁니다. 두 경우 모두 `BLOCKED`로 멈춥니다. 다만 target terminal close가 확인되지 않았거나 child가 continuation을 이미 소유했다면 살아 있는 실행 경계를 삭제하지 말고 descriptor·panel record·session·worktree를 recovery artifact로 보존해야 합니다.

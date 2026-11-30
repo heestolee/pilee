@@ -103,7 +103,7 @@ worktree 생성·전환과 일반 commit·push·사내 PR은 분류와 무관하
 에이전트는 `workflow_guard status`가 반환한 원 요청 ID에 연결해 `adopt.assessment`로 의미 판단을 보정합니다. `intent`/`weight`와 실행할 `authorization: {toolName, input}`을 분리하고, 원 요청에 근거한 `reason`을 남깁니다. `prompt`를 더 강한 명령으로 재작성해 키워드 분류를 통과시키는 방식은 실행 권한을 만들지 않습니다.
 
 - 권한은 원 요청·cwd·도구·입력에 한정됩니다. worktree는 기존 durable event와 consumer proof를 실제 활성화 단계까지 재사용합니다. 다른 대상·base·action으로 확대하지 않습니다.
-- base가 중요하면 `authorization.base`에 의미상 요청된 `production`, `development`, `pr-head`를 기록합니다. 문장에 `production`이 등장한다는 이유만으로 부정문까지 production 요청으로 단정하지 않습니다.
+- base가 중요하면 `authorization.base`에 의미상 요청된 `production`, `development`, `pr-head`를 기록합니다. base와 `hotfix` 값의 일치 검사는 production 브랜치를 따로 두는 저장소에만 적용하고, trunk 저장소는 기준 브랜치 하나라 검사하지 않습니다. 문장에 `production`이 등장한다는 이유만으로 부정문까지 production 요청으로 단정하지 않습니다.
 - 코드 수정 금지와 리뷰 checkout 허용은 공존할 수 있습니다. commit 금지와 push 금지도 별도 부작용이며 `auto_commit status`나 `commit-only`를 push로 보지 않습니다.
 - 명시 금지는 semantic 자기승인으로 뒤집지 않습니다. 이후 실제 사용자가 TUI에서 선택을 바꾸면 최신 provenance가 우선하며, 금지 선택도 allow로 오인하지 않습니다.
 - 짧은 continuation과 동일 요청의 반복만 원 권한을 계승합니다. 다른 저장 task, 상태 알림, 학습·리뷰 질문은 이전 실행 권한을 빌리지 않습니다.
