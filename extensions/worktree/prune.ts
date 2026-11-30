@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:fs";
-import { basename, join, sep } from "node:path";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, sep } from "node:path";
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 import { realPathForCompare } from "./repo-registry.ts";
 
@@ -21,12 +21,14 @@ export interface PruneDecision {
 	name: string;
 	path: string;
 	branch?: string;
+	head?: string;
 	remove: boolean;
 	reason: string;
 }
 
 export interface PruneRemoveResult {
 	removed: PruneDecision[];
+	archived: Array<{ name: string; dir: string; files: number }>;
 	failed: Array<{ decision: PruneDecision; error: string }>;
 	branchWarnings: string[];
 }
@@ -104,8 +106,8 @@ export async function decidePrune(
 	candidate: PruneCandidate,
 	options: { openPaths: string[]; checkMergedPullRequest?: boolean },
 ): Promise<PruneDecision> {
-	const keep = (reason: string): PruneDecision => ({ name: candidate.name, path: candidate.path, branch: candidate.branch, remove: false, reason });
-	const remove = (reason: string): PruneDecision => ({ name: candidate.name, path: candidate.path, branch: candidate.branch, remove: true, reason });
+	const keep = (reason: string): PruneDecision => ({ name: candidate.name, path: candidate.path, branch: candidate.branch, head: candidate.head, remove: false, reason });
+	const remove = (reason: string): PruneDecision => ({ name: candidate.name, path: candidate.path, branch: candidate.branch, head: candidate.head, remove: true, reason });
 
 	if (options.openPaths.some((open) => isInside(open, candidate.path))) return keep("열린 패널이 이 작업 공간을 쓰고 있음");
 	if (!candidate.registered) return keep("git worktree로 등록되지 않은 폴더");
@@ -137,6 +139,54 @@ export async function decidePrune(
 	return keep(Number.isFinite(count) && count > 0 ? `${refs[0]}에 없는 커밋 ${count}개` : `${refs[0]}에 들어가지 않은 커밋 있음`);
 }
 
+// .pi와 .context는 frame·작업 기록·캡처처럼 다시 만들 수 없는 것을 담는다. 빌드 캐시·의존성 로그·.env 백업은 버린다.
+export const DEFAULT_PRESERVE_PATHS = [".pi", ".context"];
+const SKIPPED_DIRS = new Set(["node_modules", "runtime", "deps-bootstrap", "env-sync-backup", "ios-build", "DerivedData", "Pods", "target", "build", "dist", ".turbo", ".gradle"]);
+const PRESERVED_EXTENSIONS = /\.(md|markdown|txt|json|jsonl|html?|csv|ya?ml|sql|png|jpe?g|gif|webp|svg|mp4|webm|mov|pdf)$/iu;
+
+function moveFile(from: string, to: string): void {
+	mkdirSync(dirname(to), { recursive: true });
+	try { renameSync(from, to); }
+	catch { cpSync(from, to); rmSync(from, { force: true }); }
+}
+
+function preserveTree(root: string, from: string, archiveDir: string, filtered: boolean): number {
+	let entry;
+	try { entry = lstatSync(from); } catch { return 0; }
+	if (entry.isSymbolicLink()) return 0;
+	if (entry.isFile()) {
+		if (filtered && (!PRESERVED_EXTENSIONS.test(from) || basename(from).startsWith(".env"))) return 0;
+		moveFile(from, join(archiveDir, relative(root, from)));
+		return 1;
+	}
+	if (!entry.isDirectory() || (filtered && SKIPPED_DIRS.has(basename(from)))) return 0;
+	let count = 0;
+	for (const name of readdirSync(from)) count += preserveTree(root, join(from, name), archiveDir, filtered);
+	return count;
+}
+
+// 지우기 전 worktree에서 남길 파일을 보관 폴더로 옮긴다. 기본 경로는 확장자로 거르고, profile이 지정한 경로는 그대로 옮긴다.
+export function preserveWorktreeArtifacts(worktreePath: string, archiveDir: string, decision: PruneDecision, extraPaths: string[] = []): number {
+	let files = 0;
+	for (const path of DEFAULT_PRESERVE_PATHS) files += preserveTree(worktreePath, join(worktreePath, path), archiveDir, true);
+	for (const path of extraPaths) {
+		const target = join(worktreePath, path);
+		if (!relative(worktreePath, target).startsWith("..")) files += preserveTree(worktreePath, target, archiveDir, false);
+	}
+	mkdirSync(archiveDir, { recursive: true });
+	writeFileSync(join(archiveDir, "prune.json"), JSON.stringify({
+		name: decision.name, path: decision.path, branch: decision.branch, head: decision.head,
+		reason: decision.reason, prunedAt: new Date().toISOString(), preservedFiles: files,
+	}, null, 2));
+	return files;
+}
+
+function uniqueArchiveDir(archiveRoot: string, name: string): string {
+	const base = join(archiveRoot, name);
+	if (!existsSync(base)) return base;
+	return `${base}-${new Date().toISOString().replace(/[-:]/gu, "").replace(/\..*$/u, "")}`;
+}
+
 function purgeInBackground(paths: string[]): void {
 	if (paths.length === 0) return;
 	spawn("rm", ["-rf", ...paths], { detached: true, stdio: "ignore" }).unref();
@@ -147,12 +197,21 @@ export async function removePrunedWorktrees(
 	host: PruneHost,
 	repoRoot: string,
 	decisions: PruneDecision[],
-	options: { trashDir: string; purge?: (paths: string[]) => void },
+	options: { trashDir: string; archiveRoot?: string; preservePaths?: string[]; purge?: (paths: string[]) => void },
 ): Promise<PruneRemoveResult> {
-	const result: PruneRemoveResult = { removed: [], failed: [], branchWarnings: [] };
+	const result: PruneRemoveResult = { removed: [], archived: [], failed: [], branchWarnings: [] };
 	const moved: string[] = [];
 	mkdirSync(options.trashDir, { recursive: true });
 	for (const decision of decisions.filter((item) => item.remove)) {
+		if (options.archiveRoot) {
+			const dir = uniqueArchiveDir(options.archiveRoot, decision.name);
+			try {
+				result.archived.push({ name: decision.name, dir, files: preserveWorktreeArtifacts(decision.path, dir, decision, options.preservePaths) });
+			} catch (error) {
+				result.failed.push({ decision, error: `산출물 보관 실패라 지우지 않음: ${error instanceof Error ? error.message : String(error)}`.slice(0, 200) });
+				continue;
+			}
+		}
 		const trashPath = join(options.trashDir, `${basename(decision.path)}-${Date.now()}`);
 		try {
 			renameSync(decision.path, trashPath);

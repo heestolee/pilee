@@ -119,5 +119,7 @@ test("/wt prune은 --dry-run에서 목록만 보여 주고, 확인 뒤에는 머
 	assert.equal(existsSync(merged), false, notifications.join("\n"));
 	assert.equal(existsSync(dirty), true);
 	assert.equal(git(repo, "branch", "--list", "feature/merged"), "");
-	assert.match(notifications.join("\n"), /1개 정리/);
+	assert.match(notifications.join("\n"), /1개 정리 · 작업 기록·캡처 0개 파일을 .*worktree-archive\/trunk-prune에 보관/);
+	const manifest = JSON.parse(readFileSync(join(process.env.PI_CODING_AGENT_DIR!, "worktree-archive", "trunk-prune", "merged", "prune.json"), "utf8"));
+	assert.equal(manifest.branch, "feature/merged");
 });

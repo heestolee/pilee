@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -81,7 +81,7 @@ test("머지된 worktree만 정리 대상이고, 남길 이유가 있으면 이�
 	git(repoRoot, "fetch", "--prune", "origin");
 
 	const decisions = await decideAll(makeHost({ "feature/squashed": squashTip }), repoRoot, rootDir, [join(open, "src")]);
-	assert.deepEqual(decisions.get("merged"), { name: "merged", path: merged, branch: "feature/merged", remove: true, reason: "커밋이 모두 origin/main에 들어감" });
+	assert.deepEqual(decisions.get("merged"), { name: "merged", path: merged, branch: "feature/merged", head: git(merged, "rev-parse", "HEAD"), remove: true, reason: "커밋이 모두 origin/main에 들어감" });
 	assert.equal(decisions.get("squashed")?.remove, true);
 	assert.equal(decisions.get("squashed")?.reason, "마지막 커밋 그대로 PR이 머지됨");
 	assert.deepEqual([decisions.get("dirty")?.remove, decisions.get("dirty")?.reason], [false, "미커밋 변경 1개"]);
@@ -129,4 +129,66 @@ test("정리하면 폴더·git worktree 기록·로컬 브랜치가 사라지고
 	assert.equal(git(repoRoot, "worktree", "list", "--porcelain").includes(merged), false);
 	assert.equal(git(repoRoot, "branch", "--list", "feature/merged"), "");
 	assert.equal(git(repoRoot, "branch", "--list", "feature/kept").includes("feature/kept"), true);
+});
+
+test("지우기 전에 작업 기록·캡처·profile 지정 경로만 보관하고 빌드 캐시·.env 백업은 버린다", async (t) => {
+	const { dir, repoRoot, rootDir, git, addWorktree, commit } = fixture(t);
+	const merged = addWorktree("merged");
+	commit(merged, "merged.txt");
+	git(merged, "push", "origin", "HEAD:main");
+	git(repoRoot, "fetch", "origin");
+	writeFileSync(join(repoRoot, ".git", "info", "exclude"), ".pi/\n.context/\ndocs/*.local.md\n");
+	const write = (relativePath: string, content = "x") => {
+		mkdirSync(join(merged, relativePath, ".."), { recursive: true });
+		writeFileSync(join(merged, relativePath), content);
+	};
+	write(".pi/frame.json", "{}");
+	write(".pi/worktree-meta.json", "{}");
+	write(".pi/runtime/ios-derived-data/Build/big.o");
+	write(".pi/deps-bootstrap/bootstrap.log");
+	write(".pi/env-sync-backup/.env.local", "SECRET=1");
+	write(".context/work/merged/captures/after.png");
+	write(".context/work/merged/report.html");
+	write(".context/work/merged/target/debug/libx.rlib");
+	write(".context/ios-build/ModuleCache.noindex/a.pcm");
+	write("docs/db-write-log.local.md", "# log");
+
+	const host = makeHost();
+	const decisions = [...(await decideAll(host, repoRoot, rootDir)).values()];
+	const archiveRoot = join(dir, "archive", "repo");
+	const result = await removePrunedWorktrees(host, repoRoot, decisions, {
+		trashDir: join(dir, "trash"), archiveRoot, preservePaths: ["docs/db-write-log.local.md"],
+		purge: (paths) => { for (const path of paths) rmSync(path, { recursive: true, force: true }); },
+	});
+
+	const archived = join(archiveRoot, "merged");
+	assert.deepEqual(result.archived, [{ name: "merged", dir: archived, files: 5 }]);
+	for (const kept of [".pi/frame.json", ".pi/worktree-meta.json", ".context/work/merged/captures/after.png", ".context/work/merged/report.html", "docs/db-write-log.local.md"]) {
+		assert.equal(existsSync(join(archived, kept)), true, kept);
+	}
+	for (const dropped of [".pi/runtime", ".pi/deps-bootstrap", ".pi/env-sync-backup", ".context/work/merged/target", ".context/ios-build"]) {
+		assert.equal(existsSync(join(archived, dropped)), false, dropped);
+	}
+	const manifest = JSON.parse(readFileSync(join(archived, "prune.json"), "utf8"));
+	assert.equal(manifest.branch, "feature/merged");
+	assert.equal(manifest.head, git(repoRoot, "rev-parse", "origin/main"));
+	assert.equal(existsSync(merged), false);
+});
+
+test("같은 이름이 이미 보관돼 있으면 덮어쓰지 않고 새 폴더에 보관한다", async (t) => {
+	const { dir, repoRoot, rootDir, git, addWorktree, commit } = fixture(t);
+	const merged = addWorktree("merged");
+	commit(merged, "merged.txt");
+	git(merged, "push", "origin", "HEAD:main");
+	git(repoRoot, "fetch", "origin");
+	const archiveRoot = join(dir, "archive", "repo");
+	mkdirSync(join(archiveRoot, "merged"), { recursive: true });
+	writeFileSync(join(archiveRoot, "merged", "prune.json"), "old");
+
+	const host = makeHost();
+	const result = await removePrunedWorktrees(host, repoRoot, [...(await decideAll(host, repoRoot, rootDir)).values()], {
+		trashDir: join(dir, "trash"), archiveRoot, purge: () => {},
+	});
+	assert.equal(readFileSync(join(archiveRoot, "merged", "prune.json"), "utf8"), "old");
+	assert.match(result.archived[0]!.dir, /merged-\d{8}T\d{6}$/);
 });

@@ -2238,8 +2238,14 @@ async function handlePrune(pi: ExtensionAPI, args: string, ctx: ExtensionCommand
 	const report: string[] = [];
 	for (const plan of plans) {
 		if (!plan.decisions.some((decision) => decision.remove)) continue;
-		const result = await removePrunedWorktrees(pi, plan.repoRoot, plan.decisions, { trashDir: join(tmpdir(), "pilee-wt-prune") });
-		report.push(`[${plan.repoName}] ${result.removed.length}개 정리${result.failed.length ? `, ${result.failed.length}개 실패` : ""}`);
+		const archiveRoot = join(getAgentDir(), "worktree-archive", plan.repoName);
+		const result = await removePrunedWorktrees(pi, plan.repoRoot, plan.decisions, {
+			trashDir: join(tmpdir(), "pilee-wt-prune"),
+			archiveRoot,
+			preservePaths: getProfiledRepoSync(plan.repoRoot)?.prune?.preservePaths,
+		});
+		const preservedFiles = result.archived.reduce((count, item) => count + item.files, 0);
+		report.push(`[${plan.repoName}] ${result.removed.length}개 정리${result.failed.length ? `, ${result.failed.length}개 실패` : ""} · 작업 기록·캡처 ${preservedFiles}개 파일을 ${archiveRoot.replace(homedir(), "~")}에 보관`);
 		for (const failure of result.failed) report.push(`  실패 ${failure.decision.name}: ${failure.error}`);
 		for (const warning of result.branchWarnings) report.push(`  브랜치 삭제 실패 ${warning}`);
 	}

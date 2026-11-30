@@ -61,6 +61,12 @@ export interface WorktreeRepoProfile {
 	namingScheme?: "words" | "pokemon" | "city" | "none";
 	gate?: WorktreeRepoGateProfile;
 	bootstrap?: WorktreeBootstrapProfile;
+	prune?: WorktreePruneProfile;
+}
+
+export interface WorktreePruneProfile {
+	// .pi·.context 외에 /wt prune이 지우기 전에 보관할 worktree 상대 경로
+	preservePaths?: string[];
 }
 
 export interface ArtifactWorktreeRootProfile {
