@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, statSync, rmSync, renameSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, ThemeColor } from "@mariozechner/pi-coding-agent";
-import { DynamicBorder, ExtensionRunner, SessionManager } from "@mariozechner/pi-coding-agent";
+import { DynamicBorder, ExtensionRunner, getAgentDir, SessionManager } from "@mariozechner/pi-coding-agent";
+import { readRegistrations } from "../workspace/registry.ts";
+import { decidePrune, listPruneCandidates, removePrunedWorktrees, type PruneDecision } from "./prune.ts";
 import { Key, matchesKey, truncateToWidth } from "@mariozechner/pi-tui";
 import { Type } from "typebox";
 import {
@@ -2165,6 +2167,82 @@ async function handleRemove(pi: ExtensionAPI, args: string, ctx: ExtensionComman
 	ctx.ui.notify(`✓ ${name} removed`, "info");
 }
 
+function parsePruneArgs(args: string): { repo?: string; all: boolean; dryRun: boolean; yes: boolean } {
+	const tokens = tokenize(args);
+	const repoIndex = tokens.indexOf("--repo");
+	return {
+		repo: repoIndex >= 0 ? tokens[repoIndex + 1] : undefined,
+		all: tokens.includes("--all") || tokens.includes("-a"),
+		dryRun: tokens.includes("--dry-run"),
+		yes: tokens.includes("--yes") || tokens.includes("-y"),
+	};
+}
+
+async function handlePrune(pi: ExtensionAPI, args: string, ctx: ExtensionCommandContext) {
+	const parsed = parsePruneArgs(args);
+	let repoRoots: string[];
+	if (parsed.all) {
+		const reg = loadRegistry();
+		repoRoots = Object.values(reg).filter((path) => existsSync(path));
+	} else {
+		const repoRoot = await resolveRepoRoot(pi, ctx, parsed.repo);
+		if (!repoRoot) return;
+		repoRoots = [repoRoot];
+	}
+
+	const openPaths = [ctx.cwd, ...readRegistrations(join(getAgentDir(), "workspaces")).map((record) => record.cwd)];
+	const plans: Array<{ repoRoot: string; repoName: string; decisions: PruneDecision[] }> = [];
+	for (const repoRoot of repoRoots) {
+		const config = loadConfig(repoRoot);
+		const repoName = findRegisteredName(loadRegistry(), repoRoot) ?? basename(repoRoot);
+		ctx.ui.notify(`[${repoName}] 원격 브랜치 정보를 갱신하고 worktree를 점검합니다…`, "info");
+		const fetched = await pi.exec("git", ["fetch", "--prune", "origin"], { cwd: repoRoot, timeout: 120_000 });
+		if (fetched.code !== 0) ctx.ui.notify(`[${repoName}] git fetch 실패 — 마지막으로 받은 원격 정보로 판단합니다.`, "warning");
+		const repoBaseRefs = [`origin/${config.baseBranch}`];
+		if (branchModelOf(config) === "release") repoBaseRefs.push(`origin/${config.productionBranch}`);
+		const candidates = await listPruneCandidates(pi, repoRoot, config.rootDir, (name) => {
+			const metaBase = readMeta(join(config.rootDir, name))?.baseBranch;
+			return metaBase ? [...repoBaseRefs, metaBase.includes("/") ? metaBase : `origin/${metaBase}`] : repoBaseRefs;
+		});
+		const decisions: PruneDecision[] = [];
+		for (const candidate of candidates) decisions.push(await decidePrune(pi, repoRoot, candidate, { openPaths, checkMergedPullRequest: true }));
+		plans.push({ repoRoot, repoName, decisions });
+	}
+
+	const removable = plans.flatMap((plan) => plan.decisions.filter((decision) => decision.remove));
+	const lines: string[] = [];
+	for (const plan of plans) {
+		if (plan.decisions.length === 0) continue;
+		lines.push(`[${plan.repoName}]`);
+		for (const decision of plan.decisions.filter((item) => item.remove)) lines.push(`  정리  ${decision.name.padEnd(22)} ${decision.reason}`);
+		for (const decision of plan.decisions.filter((item) => !item.remove)) lines.push(`  유지  ${decision.name.padEnd(22)} ${decision.reason}`);
+	}
+	if (removable.length === 0) {
+		ctx.ui.notify(["정리할 worktree가 없습니다.", ...lines].join("\n"), "info");
+		return;
+	}
+	const summary = [`정리 대상 ${removable.length}개 (커밋은 기준 브랜치에 있고 미커밋 변경 없음). 로컬 브랜치도 함께 지웁니다.`, ...lines].join("\n");
+	if (parsed.dryRun) {
+		ctx.ui.notify(`${summary}\n\n--dry-run이라 지우지 않았습니다.`, "info");
+		return;
+	}
+	if (!parsed.yes) {
+		if (!ctx.hasUI) { ctx.ui.notify(`${summary}\n\n확인 창을 띄울 수 없어 지우지 않았습니다. --yes로 다시 실행하세요.`, "warning"); return; }
+		const ok = await ctx.ui.confirm("/wt prune", `${summary}\n\n정리할까요?`);
+		if (!ok) { ctx.ui.notify("취소했습니다.", "info"); return; }
+	}
+
+	const report: string[] = [];
+	for (const plan of plans) {
+		if (!plan.decisions.some((decision) => decision.remove)) continue;
+		const result = await removePrunedWorktrees(pi, plan.repoRoot, plan.decisions, { trashDir: join(tmpdir(), "pilee-wt-prune") });
+		report.push(`[${plan.repoName}] ${result.removed.length}개 정리${result.failed.length ? `, ${result.failed.length}개 실패` : ""}`);
+		for (const failure of result.failed) report.push(`  실패 ${failure.decision.name}: ${failure.error}`);
+		for (const warning of result.branchWarnings) report.push(`  브랜치 삭제 실패 ${warning}`);
+	}
+	ctx.ui.notify(["✓ /wt prune 완료 (폴더 삭제는 뒤에서 계속됩니다)", ...report].join("\n"), "info");
+}
+
 function normalizeSessionText(text: string): string {
 	return text.replace(/\s+/g, " ").trim();
 }
@@ -3743,6 +3821,7 @@ async function handleWt(pi: ExtensionAPI, args: string, ctx: ExtensionCommandCon
 			`  ${t.fg("warning", "/wt bootstrap")} ${t.fg("borderAccent", "[status|--backend|--frontend|--all|--executor]  — profile 기반 의존성 AI orchestrator/worker 준비")}`,
 			`  ${t.fg("warning", "/wt list")} ${t.fg("borderAccent", "[--all]  \u2014 \uc6cc\ud06c\ud2b8\ub9ac \ubaa9\ub85d")}`,
 			`  ${t.fg("warning", "/wt rm")} ${t.fg("borderAccent", "<name> [--force]  \u2014 \uc6cc\ud06c\ud2b8\ub9ac \uc0ad\uc81c")}`,
+			`  ${t.fg("warning", "/wt prune")} ${t.fg("borderAccent", "[--repo <name>|--all] [--dry-run] [--yes]  — 머지가 끝난 worktree와 로컬 브랜치 정리")}`,
 			`  ${t.fg("warning", "/wt repo")} ${t.fg("borderAccent", "[list|add|rm|rename]  \u2014 \ub808\ud3ec \ub4f1\ub85d \uad00\ub9ac")}`,
 			`  ${t.fg("warning", "/wt config")} ${t.fg("borderAccent", "[show|init]  \u2014 \uc124\uc815 \ud655\uc778/\ucd08\uae30\ud654")}`,
 			`  ${t.fg("border", "Ctrl+W — 워크트리 대시보드 단축키")}`,
@@ -3759,6 +3838,7 @@ async function handleWt(pi: ExtensionAPI, args: string, ctx: ExtensionCommandCon
 		case "fork": return handleCommandFork(pi, rest, ctx);
 		case "list": case "ls": return handleList(pi, rest, ctx);
 		case "rm": case "remove": return handleRemove(pi, rest, ctx);
+		case "prune": return handlePrune(pi, rest, ctx);
 		case "switch": case "sw": return handleSwitch(pi, rest, ctx);
 		case "repo": return handleRepo(pi, rest, ctx);
 		case "config": return handleConfig(pi, rest, ctx);
