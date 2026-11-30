@@ -24,7 +24,7 @@ source:
   - user-direction:2026-05-11-worktree-cwd-binding
   - user-direction:2026-09-02-pr-review-current-panel-or-tab
 reviewed_at: 2026-11-30
-reviewed_commit: 1d8f1a7716891973d11153ab8f3a697df9f7a96c
+reviewed_commit: ad0c79abaf3ff76aef7a28b40f6fb0bd12da8d38
 related:
   - worktree-session-continuity
   - session-identity-over-filenames
@@ -54,6 +54,8 @@ Capture media는 workspace별로 group화될 수 있고, label은 worktree metad
 ## Cleanup Rule
 
 실행 경계는 다 쓰면 거둡니다. 다만 정리는 남는 것이 없을 때만 합니다. 커밋이 모두 기준 브랜치(release 저장소는 production 포함)에 들어갔거나 마지막 커밋 그대로 PR이 머지됐고, 미커밋 변경이 없고, 열린 Pi 패널이 그 경계를 쓰지 않아야 합니다. 머지 PR이 있어도 로컬에 그 뒤 커밋이 더 있으면 유지합니다. 날짜나 원격 브랜치 삭제 여부만으로 지우지 않고, 유지하는 경계는 이유를 함께 보여 줍니다. 지울 때는 worktree 기록과 로컬 브랜치를 같이 정리하고, 세션 기록은 보존합니다.
+
+"남는 것이 없다"는 git 기준이고, worktree에는 git이 모르는 산출물도 있습니다. `.pi`(frame·작업 기록·worktree 메타)와 `.context`(캡처·보고서)는 다시 만들 수 없으므로 지우기 전에 `~/.pi/agent/worktree-archive/<repo>/<name>/`로 옮기고, 브랜치·마지막 커밋·정리 이유를 `prune.json`에 남깁니다. iOS 빌드 캐시·의존성 로그·빌드 산출물처럼 다시 만들 수 있는 것과 `.env` 백업처럼 비밀값을 담은 것은 버립니다. 저장소마다 따로 남길 파일(예: 로컬 작업 로그)은 profile의 `prune.preservePaths`로 지정합니다. 보관에 실패하면 그 worktree는 지우지 않습니다.
 
 ## Failure Mode
 

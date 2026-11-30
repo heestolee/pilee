@@ -177,7 +177,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 - fork child 패널(P1/P2)도 worktree를 만들 수 있다. 이때 source는 현재 패널 대화이며, 부모(P0) 대화를 기준으로 만들고 싶을 때만 부모 패널에서 명시적으로 실행한다.
 - profile이 bootstrap 대상으로 지정한 worktree에서 구현이 시작되면 `/wt`가 AI subagent orchestrator를 띄워 deterministic executor를 실행·진단하게 한다. domain은 profile이 정의한 dependency/env 등 marker로 확장할 수 있고, 수동 실행은 `/wt bootstrap --<domain>`, `/wt bootstrap --domain <name>`, `/wt bootstrap --env`, `/wt bootstrap --all`을 지원한다. 상태 확인은 `/wt bootstrap status`, deterministic fallback은 `/wt bootstrap --executor`.
 
-`/wt prune`은 남는 것이 없는 worktree만 정리한다. 커밋이 모두 기준 브랜치(release 저장소는 production 포함)에 들어갔거나 마지막 커밋 그대로 PR이 머지됐고, 미커밋 변경이 없고, 열린 패널이 쓰지 않는 경우다. 정리 전 대상과 유지 이유를 보여 주고 확인을 받는다(`--dry-run`은 목록만, `--yes`는 확인 생략). 큰 폴더 삭제는 뒤에서 이어진다.
+`/wt prune`은 남는 것이 없는 worktree만 정리한다. 커밋이 모두 기준 브랜치(release 저장소는 production 포함)에 들어갔거나 마지막 커밋 그대로 PR이 머지됐고, 미커밋 변경이 없고, 열린 패널이 쓰지 않는 경우다. 정리 전 대상과 유지 이유를 보여 주고 확인을 받는다(`--dry-run`은 목록만, `--yes`는 확인 생략). 큰 폴더 삭제는 뒤에서 이어진다. 지우기 전 `.pi`(frame·작업 기록)와 `.context`(캡처·보고서)는 `~/.pi/agent/worktree-archive/<repo>/<name>/`에 옮겨 두고 `/archive`에서 계속 볼 수 있다. 빌드 캐시와 `.env` 백업은 버린다.
 
 대시보드 상태: `backlog` / `active` / `done` / `archive`
 - `/wt switch`는 metadata-only 목록을 먼저 열고, 현재 화면에 보이는 행만 bounded concurrency로 Git 상태를 지연 갱신합니다.
