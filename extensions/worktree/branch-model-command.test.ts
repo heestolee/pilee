@@ -109,7 +109,13 @@ test("/wt prune은 --dry-run에서 목록만 보여 주고, 확인 뒤에는 머
 	assert.equal(existsSync(merged), true);
 
 	const notifications: string[] = [];
-	await loadWt().handler("prune", context(repo, sourceSession, notifications));
+	const confirms: string[] = [];
+	const ctx = context(repo, sourceSession, notifications);
+	ctx.ui.confirm = async (_title: string, message: string) => { confirms.push(message); return true; };
+	await loadWt().handler("prune", ctx);
+	assert.equal(confirms.length, 1);
+	assert.match(confirms[0]!, /정리 대상 1개, 유지 1개/);
+	assert.doesNotMatch(confirms[0]!, /merged|dirty/, "긴 목록은 확인 창이 아니라 알림으로 보여 준다");
 	assert.equal(existsSync(merged), false, notifications.join("\n"));
 	assert.equal(existsSync(dirty), true);
 	assert.equal(git(repo, "branch", "--list", "feature/merged"), "");

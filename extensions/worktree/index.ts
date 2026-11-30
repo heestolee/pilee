@@ -2221,14 +2221,17 @@ async function handlePrune(pi: ExtensionAPI, args: string, ctx: ExtensionCommand
 		ctx.ui.notify(["정리할 worktree가 없습니다.", ...lines].join("\n"), "info");
 		return;
 	}
-	const summary = [`정리 대상 ${removable.length}개 (커밋은 기준 브랜치에 있고 미커밋 변경 없음). 로컬 브랜치도 함께 지웁니다.`, ...lines].join("\n");
+	const keptCount = plans.reduce((count, plan) => count + plan.decisions.filter((decision) => !decision.remove).length, 0);
+	const summary = `정리 대상 ${removable.length}개, 유지 ${keptCount}개. 커밋이 기준 브랜치에 있고 미커밋 변경이 없는 것만 지우며, 로컬 브랜치도 함께 지웁니다.`;
+	// 목록이 길 수 있어 전체는 알림으로 보여 주고, 확인 창에는 개수만 넣는다.
+	ctx.ui.notify([summary, ...lines].join("\n"), "info");
 	if (parsed.dryRun) {
-		ctx.ui.notify(`${summary}\n\n--dry-run이라 지우지 않았습니다.`, "info");
+		ctx.ui.notify("--dry-run이라 지우지 않았습니다.", "info");
 		return;
 	}
 	if (!parsed.yes) {
-		if (!ctx.hasUI) { ctx.ui.notify(`${summary}\n\n확인 창을 띄울 수 없어 지우지 않았습니다. --yes로 다시 실행하세요.`, "warning"); return; }
-		const ok = await ctx.ui.confirm("/wt prune", `${summary}\n\n정리할까요?`);
+		if (!ctx.hasUI) { ctx.ui.notify("확인 창을 띄울 수 없어 지우지 않았습니다. --yes로 다시 실행하세요.", "warning"); return; }
+		const ok = await ctx.ui.confirm("/wt prune", `${summary}\n\n정리할까요? (대상과 유지 이유는 위 알림에 있습니다)`);
 		if (!ok) { ctx.ui.notify("취소했습니다.", "info"); return; }
 	}
 
