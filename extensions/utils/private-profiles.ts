@@ -12,8 +12,6 @@ export interface WorktreeRepoMatchProfile {
 
 export interface WorktreeRepoGateProfile {
 	requireParentPanel?: boolean;
-	hotfixRequiresExplicitBase?: boolean;
-	hotfixHint?: string;
 }
 
 export interface WorktreeBootstrapDomainProfile {
@@ -84,20 +82,6 @@ export interface ArtifactBrowserProfile {
 	defaultRepo?: string;
 }
 
-export interface PreflightCheckProfile {
-	name: string;
-	command: string;
-	cwd?: string;
-	timeoutMs?: number;
-	triggerRegexes?: string[];
-	triggerIncludes?: string[];
-}
-
-export interface PreflightProfile {
-	match?: WorktreeRepoMatchProfile;
-	checks?: PreflightCheckProfile[];
-	baseBranchCandidates?: string[];
-}
 
 export interface ConductorProfile {
 	dbPath?: string;
@@ -182,7 +166,6 @@ export interface PileeRuntimeProfile {
 		repos?: WorktreeRepoProfile[];
 	};
 	artifactBrowser?: ArtifactBrowserProfile;
-	preflight?: PreflightProfile;
 	conductor?: ConductorProfile;
 	retro?: RetroProfile;
 	studyHard?: StudyHardProfile;
@@ -322,10 +305,6 @@ export function loadWorktreeRepoProfiles(cwd?: string): WorktreeRepoProfile[] {
 
 export function loadArtifactBrowserProfiles(cwd?: string): ArtifactBrowserProfile[] {
 	return loadPileeRuntimeProfiles(cwd).map((profile) => profile.artifactBrowser).filter((profile): profile is ArtifactBrowserProfile => Boolean(profile));
-}
-
-export function loadPreflightProfiles(cwd?: string): PreflightProfile[] {
-	return loadPileeRuntimeProfiles(cwd).map((profile) => profile.preflight).filter((profile): profile is PreflightProfile => Boolean(profile));
 }
 
 export function loadConductorProfiles(cwd?: string): ConductorProfile[] {
