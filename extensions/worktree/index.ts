@@ -56,31 +56,22 @@ import {
 	type WorkspaceContinuation,
 } from "../utils/workspace-activation-contract.ts";
 import { worktreeContinuationType } from "../utils/worktree-continuation.ts";
+import { branchModelOf, DEFAULT_BRANCH_SETTINGS, planWorktreeBranch, type WorktreeBranchPlan } from "./branch-model.ts";
 import {
 	canonicalRepoRoot,
 	findCanonicalRepoRoot,
+	findRegisteredName,
 	findRepoRoot,
 	loadRegistry,
+	matchRepoProfile,
 	realPathForCompare,
 	saveRegistry,
 	sessionDirForWorktree,
-	type RepoRegistry,
 	type WorktreeAfterSwitchFollowUp,
 } from "./repo-registry.ts";
 import { readWorktreeMeta, worktreeMetaPath as metaPath } from "../utils/worktree-meta.ts";
 
 // ─── Repo registry ─────────────────────────────────────────────────────────
-
-function samePath(a: string, b: string): boolean {
-	return realPathForCompare(a) === realPathForCompare(b);
-}
-
-function findRegisteredName(reg: RepoRegistry, repoPath: string): string | null {
-	for (const [name, path] of Object.entries(reg)) {
-		if (samePath(path, repoPath)) return name;
-	}
-	return null;
-}
 
 function autoRegister(repoRoot: string): { name: string; isNew: boolean } {
 	const reg = loadRegistry();
@@ -111,9 +102,7 @@ interface WorktreeConfig {
 
 const DEFAULT_CONFIG: WorktreeConfig = {
 	rootDir: join(homedir(), ".pi", "worktrees"),
-	baseBranch: "main",
-	productionBranch: "production",
-	branchPrefix: "feature",
+	...DEFAULT_BRANCH_SETTINGS,
 	namingScheme: "words",
 };
 
@@ -1309,26 +1298,8 @@ function profiledRepoLabel(): string {
 	return names.length ? names.join("/") : "profiled repos";
 }
 
-function regexTest(pattern: string, value: string): boolean {
-	try { return new RegExp(pattern, "i").test(value); } catch { return false; }
-}
-
-function repoProfileMatches(profile: WorktreeRepoProfile, repoRoot: string, registeredName?: string | null, remoteUrl?: string | null): boolean {
-	const match = profile.match ?? {};
-	const normalizedPath = repoRoot.toLowerCase();
-	const normalizedRemote = (remoteUrl ?? "").trim().toLowerCase().replace(/\.git$/, "");
-	const nameCandidates = [registeredName, basename(repoRoot)].filter((value): value is string => Boolean(value));
-	if (nameCandidates.some((name) => name === profile.name || (match.registeredNames ?? []).includes(name))) return true;
-	if ((match.rootBasenames ?? []).includes(basename(repoRoot))) return true;
-	if ((match.pathIncludes ?? []).some((part) => normalizedPath.includes(expandProfileTemplate(part).toLowerCase()))) return true;
-	if ((match.pathRegexes ?? []).some((pattern) => regexTest(expandProfileTemplate(pattern), normalizedPath))) return true;
-	if (normalizedRemote && (match.remoteIncludes ?? []).some((part) => normalizedRemote.includes(part.toLowerCase()))) return true;
-	return false;
-}
-
 function getProfiledRepoSync(repoRoot: string): WorktreeRepoProfile | null {
-	const registeredName = getKnownRepoName(repoRoot);
-	return getProfiledWorktreeRepos(repoRoot).find((profile) => repoProfileMatches(profile, repoRoot, registeredName)) ?? null;
+	return matchRepoProfile(repoRoot, { registeredName: getKnownRepoName(repoRoot) });
 }
 
 function getSessionFileFromContext(ctx?: unknown): string | null {
@@ -1367,18 +1338,8 @@ function notifyWorktreeCreationPanelNotice(repoRoot: string, ctx?: ExtensionCont
 	if (notice) ctx?.ui.notify(notice, "info");
 }
 
-function hasHotfixIntent(text?: string): boolean {
-	return Boolean(text && /(핫픽스|\bhotfix\b|\bproduction\b|\bprod\b)/i.test(text));
-}
-
-function getHotfixBaseGuardMessage(
-	opts: Pick<NewArgs, "hotfix" | "hotfeature" | "from" | "branch" | "note">,
-	actionLabel: string,
-): string | null {
-	if (opts.hotfix || opts.hotfeature || opts.from) return null;
-	const branch = opts.branch?.toLowerCase();
-	if (!hasHotfixIntent(opts.note) && !hasHotfixIntent(opts.branch) && !branch?.startsWith("hotfix/")) return null;
-	return `${actionLabel}: 핫픽스/production 의도가 보이지만 production base가 지정되지 않았습니다. --hotfix 또는 hotfix: true를 명시하세요.`;
+function notifyBranchPlan(ctx: Pick<ExtensionContext, "ui"> | undefined, plan: WorktreeBranchPlan): void {
+	if (plan.ok && plan.notice) ctx?.ui.notify(plan.notice, "info");
 }
 
 // ─── Dependency bootstrap worker ───────────────────────────────────────────
@@ -1420,7 +1381,7 @@ async function detectProfiledRepo(pi: ExtensionAPI, repoRoot: string): Promise<W
 	let remoteUrl = "";
 	const remote = await pi.exec("git", ["config", "--get", "remote.origin.url"], { cwd: repoRoot });
 	if (remote.code === 0) remoteUrl = normalizeRemoteUrl(remote.stdout ?? "");
-	return getProfiledWorktreeRepos(repoRoot).find((profile) => repoProfileMatches(profile, repoRoot, registeredName, remoteUrl)) ?? null;
+	return matchRepoProfile(repoRoot, { registeredName, remoteUrl });
 }
 
 function isBootstrapDiagnosticPrompt(prompt: string): boolean {
@@ -2055,16 +2016,11 @@ async function handleNew(pi: ExtensionAPI, args: string, ctx: ExtensionCommandCo
 	if (!repoRoot) return;
 
 	notifyWorktreeCreationPanelNotice(repoRoot, ctx);
-	const hotfixGuard = getHotfixBaseGuardMessage(parsed, "/wt new");
-	if (hotfixGuard) { ctx.ui.notify(hotfixGuard, "error"); return; }
-
 	const config = loadConfig(repoRoot);
-	const baseBranch = parsed.from
-		? parsed.from
-		: parsed.hotfix || parsed.hotfeature
-			? config.productionBranch
-			: config.baseBranch;
-	const prefix = parsed.hotfix ? "hotfix" : parsed.hotfeature ? "hotfeature" : config.branchPrefix;
+	const branchPlan = planWorktreeBranch(config, parsed, "/wt new");
+	if (!branchPlan.ok) { ctx.ui.notify(branchPlan.reason, "error"); return; }
+	notifyBranchPlan(ctx, branchPlan);
+	const { baseBranch, prefix } = branchPlan;
 	const contextContent = readContextFileOption(ctx, parsed.contextFile);
 	if (parsed.contextFile && contextContent === null) return;
 	const useFullContext = parsed.fullContext || (parsed.carryContext && !parsed.minimalContext);
@@ -2857,19 +2813,15 @@ async function handleCommandFork(pi: ExtensionAPI, args: string, ctx: ExtensionC
 	if (!repoRoot) return { status: "blocked", reason: "repo root was not resolved" };
 
 	notifyWorktreeCreationPanelNotice(repoRoot, ctx);
-	const hotfixGuard = getHotfixBaseGuardMessage(parsed, "/wt fork");
-	if (hotfixGuard) { ctx.ui.notify(hotfixGuard, "error"); return { status: "blocked", reason: hotfixGuard }; }
+	const config = loadConfig(repoRoot);
+	const branchPlan = planWorktreeBranch(config, parsed, "/wt fork");
+	if (!branchPlan.ok) { ctx.ui.notify(branchPlan.reason, "error"); return { status: "blocked", reason: branchPlan.reason }; }
 
 	const { isNew: justRegistered } = autoRegister(repoRoot);
 	if (justRegistered) ctx.ui.notify(`Registered repo "${basename(repoRoot)}"`, "info");
 
-	const config = loadConfig(repoRoot);
-	const baseBranch = parsed.from
-		? parsed.from
-		: parsed.hotfix || parsed.hotfeature
-			? config.productionBranch
-			: config.baseBranch;
-	const prefix = parsed.hotfix ? "hotfix" : parsed.hotfeature ? "hotfeature" : config.branchPrefix;
+	notifyBranchPlan(ctx, branchPlan);
+	const { baseBranch, prefix } = branchPlan;
 
 	const contextContent = readContextFileOption(ctx, parsed.contextFile);
 	if (parsed.contextFile && contextContent === null) {
@@ -2986,8 +2938,9 @@ async function handleWorkflowFork(pi: ExtensionAPI, args: string, ctx: Extension
 	if (!repoRoot) return { status: "blocked", reason: "repo root was not resolved" };
 
 	notifyWorktreeCreationPanelNotice(repoRoot, ctx);
-	const hotfixGuard = getHotfixBaseGuardMessage(parsed, "/wt fork");
-	if (hotfixGuard) { ctx.ui.notify(hotfixGuard, "error"); return { status: "blocked", reason: hotfixGuard }; }
+	const config = loadConfig(repoRoot);
+	const branchPlan = planWorktreeBranch(config, parsed, "/wt fork");
+	if (!branchPlan.ok) { ctx.ui.notify(branchPlan.reason, "error"); return { status: "blocked", reason: branchPlan.reason }; }
 	const sourceSessionFile = getSessionFileFromContext(ctx);
 	if (!sourceSessionFile || !existsSync(sourceSessionFile)) {
 		const reason = "source Pi session provenance가 없어 /wt fork를 시작하지 않습니다.";
@@ -2995,13 +2948,8 @@ async function handleWorkflowFork(pi: ExtensionAPI, args: string, ctx: Extension
 		return { status: "blocked", reason };
 	}
 
-	const config = loadConfig(repoRoot);
-	const baseBranch = parsed.from
-		? parsed.from
-		: parsed.hotfix || parsed.hotfeature
-			? config.productionBranch
-			: config.baseBranch;
-	const prefix = parsed.hotfix ? "hotfix" : parsed.hotfeature ? "hotfeature" : config.branchPrefix;
+	notifyBranchPlan(ctx, branchPlan);
+	const { baseBranch, prefix } = branchPlan;
 	const contextContent = readContextFileOption(ctx, parsed.contextFile);
 	if (parsed.contextFile && contextContent === null) return { status: "blocked", reason: `context file not found: ${parsed.contextFile}` };
 	const useFullContext = parsed.fullContext || !parsed.minimalContext;
@@ -3239,6 +3187,9 @@ async function handleConfig(_pi: ExtensionAPI, args: string, ctx: ExtensionComma
 		const lines = [
 			`Config (${exists ? configPath(repoRoot) : "default — not saved"}):`,
 			JSON.stringify(cfg, null, 2),
+			branchModelOf(cfg) === "trunk"
+				? `브랜치 방식: trunk — ${cfg.baseBranch} 하나로 배포하며 --hotfix/--hotfeature는 무시됩니다.`
+				: `브랜치 방식: release — 일반 작업은 ${cfg.baseBranch}, --hotfix/--hotfeature는 ${cfg.productionBranch} 기준입니다.`,
 		];
 		ctx.ui.notify(lines.join("\n"), "info");
 		return;
@@ -3866,10 +3817,10 @@ export default function (pi: ExtensionAPI) {
 		description: `Create a fresh git worktree for code changes. Use only when no investigation/planning context needs to be carried into configured protected repos (${configuredRepoLabel}).`,
 		promptSnippet: `Create a fresh git worktree for code changes in configured protected repos (${configuredRepoLabel}). Required before editing files there only when context carry is not needed.`,
 		promptGuidelines: [
-			"Before any worktree creation, classify: investigation vs implementation, context-carry needed vs fresh, development vs production/hotfix base.",
+			"Before any worktree creation, classify: investigation vs implementation, context-carry needed vs fresh, and (only in repos with a separate production branch) development vs production/hotfix base.",
 			"Use worktree_create only when the user explicitly authorized a new worktree and wants a fresh implementation session with no valuable investigation/planning context. A branch-only or general implementation request is not worktree authorization. If context exists, use worktree_fork instead.",
 			`worktree_create may run from P0/P1/P2; treat the current panel conversation as the source unless the user explicitly asks to use the parent panel.`,
-			"If the request mentions hotfix/production/핫픽스, pass hotfix: true. Do not create a development-based hotfix branch.",
+			"Pass hotfix: true only for hotfix/production work in a repo that keeps a separate production branch (/wt config show reports the branch model); do not create a development-based hotfix branch there. Trunk repos deploy from one base branch, so hotfix is ignored and the worktree is created from that base.",
 			`Use worktree_create before editing files in configured protected repos (${configuredRepoLabel}) when a new worktree is actually needed. Do not manually run git worktree add.`,
 			"worktree_create never asks where to open. Set openTarget from the user's meaning, or omit it to open the right panel. 새 탭·오른쪽 패널 preserve the current panel, open the exact target session/cwd, and wait for READY before continuation. 현재 패널 switches this panel to the target session only after the current response ends; when the result says so, briefly tell the user and end the turn without starting the worktree work here. An activation failure is BLOCKED and never silently substitutes another target.",
 		],
@@ -3878,7 +3829,7 @@ export default function (pi: ExtensionAPI) {
 			name: Type.Optional(Type.String({ description: "Worktree name. Auto-generated if omitted." })),
 			ticket: Type.Optional(Type.String({ description: "Issue/ticket key (e.g. 'PROJ-123')" })),
 			note: Type.Optional(Type.String({ description: "Short description of the work" })),
-			hotfix: Type.Optional(Type.Boolean({ description: "Branch from production instead of development" })),
+			hotfix: Type.Optional(Type.Boolean({ description: "Branch from the production branch in repos that keep one. Ignored in trunk repos, which always branch from the base branch." })),
 			openTarget: workspaceOpenTargetParameter,
 		}),
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
@@ -3901,11 +3852,9 @@ export default function (pi: ExtensionAPI) {
 			if (!existsSync(repoRoot)) throw new Error(`Repo path missing: ${repoRoot}`);
 
 			notifyWorktreeCreationPanelNotice(repoRoot, ctx);
-			const hotfixGuard = getHotfixBaseGuardMessage(
-				{ hotfix: Boolean(params.hotfix), hotfeature: false, from: undefined, branch: undefined, note: params.note },
-				"worktree_create",
-			);
-			if (hotfixGuard) throw new Error(hotfixGuard);
+			const config = loadConfig(repoRoot);
+			const branchPlan = planWorktreeBranch(config, { hotfix: Boolean(params.hotfix), note: params.note }, "worktree_create");
+			if (!branchPlan.ok) throw new Error(branchPlan.reason);
 			const sourceSessionFile = getSessionFileFromContext(ctx);
 			if (!sourceSessionFile || !existsSync(sourceSessionFile)) {
 				return {
@@ -3914,9 +3863,8 @@ export default function (pi: ExtensionAPI) {
 				};
 			}
 
-			const config = loadConfig(repoRoot);
-			const baseBranch = params.hotfix ? config.productionBranch : config.baseBranch;
-			const prefix = params.hotfix ? "hotfix" : config.branchPrefix;
+			notifyBranchPlan(ctx, branchPlan);
+			const { baseBranch, prefix } = branchPlan;
 			const target = await resolveToolOpenTarget(ctx, {
 				toolName: "worktree_create",
 				toolCallId,
@@ -4102,11 +4050,11 @@ export default function (pi: ExtensionAPI) {
 		description: "Create a new worktree carrying the current session transcript by default. Use minimalContext only for summary-only handoff.",
 		promptSnippet: "Create a worktree by forking the current session transcript. Use minimalContext only when the user explicitly wants a lightweight handoff.",
 		promptGuidelines: [
-			"Before any worktree creation, classify: investigation vs implementation, context-carry needed vs fresh, development vs production/hotfix base.",
+			"Before any worktree creation, classify: investigation vs implementation, context-carry needed vs fresh, and (only in repos with a separate production branch) development vs production/hotfix base.",
 			"Use worktree_fork only when the user explicitly authorized worktree/fork topology and valuable context exists; the default is full transcript continuity so the new worktree can continue the actual investigation thread. A branch-only request is not authorization.",
 			"Use minimalContext: true only when the user explicitly asks for a lightweight/summary-only handoff or when copying the transcript would be clearly harmful.",
 			`worktree_fork may run from P0/P1/P2; treat the current panel conversation as the source unless the user explicitly asks to use the parent panel.`,
-			"If the request mentions hotfix/production/핫픽스, pass hotfix: true. Do not create a development-based hotfix branch.",
+			"Pass hotfix: true only for hotfix/production work in a repo that keeps a separate production branch (/wt config show reports the branch model); do not create a development-based hotfix branch there. Trunk repos deploy from one base branch, so hotfix is ignored and the worktree is created from that base.",
 			"The optional context parameter is an additional transfer note, not a replacement for the full transcript unless minimalContext is true.",
 			"worktree_fork never asks where to open. Set openTarget from the user's meaning, or omit it to open the right panel. 새 탭·오른쪽 패널 preserve the current panel, open the exact full-lineage target session/cwd, and wait for READY before continuation. 현재 패널 switches this panel to the full-lineage target session only after the current response ends; when the result says so, briefly tell the user and end the turn without starting the worktree work here. An activation failure is BLOCKED and never silently substitutes another target.",
 		],
@@ -4116,7 +4064,7 @@ export default function (pi: ExtensionAPI) {
 			name: Type.Optional(Type.String({ description: "Worktree name. Auto-generated if omitted." })),
 			ticket: Type.Optional(Type.String({ description: "Issue/ticket key (e.g. 'PROJ-123')" })),
 			note: Type.Optional(Type.String({ description: "Short description of the work" })),
-			hotfix: Type.Optional(Type.Boolean({ description: "Branch from production instead of development" })),
+			hotfix: Type.Optional(Type.Boolean({ description: "Branch from the production branch in repos that keep one. Ignored in trunk repos, which always branch from the base branch." })),
 			openTarget: workspaceOpenTargetParameter,
 			fullContext: Type.Optional(Type.Boolean({ description: "Compatibility flag. Default true; set false only with minimalContext-style summary handoff." })),
 			minimalContext: Type.Optional(Type.Boolean({ description: "Use summary/source-reference handoff instead of copying the full transcript. Default false." })),
@@ -4139,11 +4087,9 @@ export default function (pi: ExtensionAPI) {
 			if (!existsSync(repoRoot)) throw new Error(`Repo path missing: ${repoRoot}`);
 
 			notifyWorktreeCreationPanelNotice(repoRoot, ctx);
-			const hotfixGuard = getHotfixBaseGuardMessage(
-				{ hotfix: Boolean(params.hotfix), hotfeature: false, from: undefined, branch: undefined, note: params.note },
-				"worktree_fork",
-			);
-			if (hotfixGuard) throw new Error(hotfixGuard);
+			const config = loadConfig(repoRoot);
+			const branchPlan = planWorktreeBranch(config, { hotfix: Boolean(params.hotfix), note: params.note }, "worktree_fork");
+			if (!branchPlan.ok) throw new Error(branchPlan.reason);
 			const sourceSessionFile = getSessionFileFromContext(ctx);
 			if (!sourceSessionFile || !existsSync(sourceSessionFile)) {
 				return {
@@ -4152,9 +4098,8 @@ export default function (pi: ExtensionAPI) {
 				};
 			}
 
-			const config = loadConfig(repoRoot);
-			const baseBranch = params.hotfix ? config.productionBranch : config.baseBranch;
-			const prefix = params.hotfix ? "hotfix" : config.branchPrefix;
+			notifyBranchPlan(ctx, branchPlan);
+			const { baseBranch, prefix } = branchPlan;
 			const useFullContext = params.minimalContext ? false : params.fullContext === false ? false : true;
 			const useMinimalContext = !useFullContext;
 			const target = await resolveToolOpenTarget(ctx, {
