@@ -145,13 +145,15 @@ Ctrl+W                       → worktree overlay
 /wt resume <name>            → restore a Conductor workspace
 /wt bootstrap [status]       → profile-based dependency readiness orchestrator
 /wt switch                   → switch worktree, session, and cwd together
+/wt prune [--all] [--dry-run] → remove merged worktrees that have nothing left, plus their local branches
 ```
 
 Safety gates before creating a worktree:
 
 - Investigation prompts do not create worktrees.
 - If the current session contains useful investigation or planning context, use `/wt fork` instead of a fresh worktree.
-- Hotfix/production work must be created from the hotfix base.
+- In repos that keep a separate production branch, hotfix/production work must be created from that branch. Trunk repos (one base branch deploys to every environment) always branch from the base and ignore `--hotfix`; repos without a profile keep the release behavior.
+- `/wt prune` only removes worktrees with nothing left: commits already in the base (or production) branch or merged as the same PR tip, no uncommitted changes, and no open panel using them.
 - Child fork-panels hand off protected worktree creation to parent `P0`.
 - Profiled worktrees can start an AI bootstrapper subagent that runs a deterministic executor, reads logs, and reports READY/BLOCKED.
 

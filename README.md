@@ -164,17 +164,20 @@ Ctrl+W                       → 전체 워크트리 오버레이
 /wt bootstrap [status]       → profile 기반 readiness AI orchestrator + executor
 /wt switch                   → 워크트리 선택 → 세션 선택 → cwd 전환
 /wt sessions                 → 호환 alias: 현재/선택 워크트리의 /wt switch 세션 선택 흐름
+/wt prune [--all] [--dry-run] → 머지가 끝나 남는 것이 없는 워크트리와 로컬 브랜치 정리
 ```
 
-slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact target session/cwd로 직접 전환하고, 최신 non-transition 요청 1개만 compact continuation으로 전달합니다. Slash `/wt fork`는 공통 worktree/full-lineage session 생성 뒤 `현재 패널`, `새 탭`, `오른쪽 패널` 중 활성화 위치를 고르며 어느 경로든 최신 작업을 자동 계속합니다. 새 탭/오른쪽 target이 READY 대기 시간을 넘겨도 느린 full-session 기동으로 보고 panel/descriptor를 `pending` 상태로 유지하며, 늦게 READY가 되면 continuation을 자동 실행합니다. 즉시 host/open 실패가 확인돼도 생성된 worktree/session은 보존합니다. PR review도 같은 선택지를 묻습니다. 에이전트가 여는 worktree(`worktree_create`·`worktree_fork` tool, Frame/TFT fork)는 위치를 묻지 않습니다. 에이전트가 사용자 말의 뜻으로 `openTarget`을 정하고, 말하지 않았거나 애매하면 오른쪽 패널에 엽니다. 특정 단어를 맞춰 보는 규칙은 두지 않으며, `현재 패널`은 같은 패널에서 이어가길 분명히 원할 때만 고릅니다. 새 탭/오른쪽은 별도 panel READY 계약을 따르고, 현재 패널은 slash 명령이면 바로, tool·Frame/TFT처럼 에이전트 응답 중이면 응답이 끝난 뒤 전환합니다. 새 탭·오른쪽 패널은 포커스된 패널이 아니라 요청이 나온 패널을 기준으로 열고, 사용자의 포커스는 열기 전 그대로 둡니다. 한 응답에서 여러 개를 열면 새 탭은 탭 하나에 같은 너비로 나란히, 오른쪽은 첫 패널 아래로 쌓습니다. 새 branch만 요청하면 현재 workspace에서 branch만 생성·전환하고, production 기반 branch 전환은 `/to-production`의 in-place 계약을 유지합니다.
+slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact target session/cwd로 직접 전환하고, 최신 non-transition 요청 1개만 compact continuation으로 전달합니다. Slash `/wt fork`는 공통 worktree/full-lineage session 생성 뒤 `현재 패널`, `새 탭`, `오른쪽 패널` 중 활성화 위치를 고르며 어느 경로든 최신 작업을 자동 계속합니다. 새 탭/오른쪽 target이 READY 대기 시간을 넘겨도 느린 full-session 기동으로 보고 panel/descriptor를 `pending` 상태로 유지하며, 늦게 READY가 되면 continuation을 자동 실행합니다. 즉시 host/open 실패가 확인돼도 생성된 worktree/session은 보존합니다. PR review도 같은 선택지를 묻습니다. 에이전트가 여는 worktree(`worktree_create`·`worktree_fork` tool, Frame/TFT fork)는 위치를 묻지 않습니다. 에이전트가 사용자 말의 뜻으로 `openTarget`을 정하고, 말하지 않았거나 애매하면 오른쪽 패널에 엽니다. 특정 단어를 맞춰 보는 규칙은 두지 않으며, `현재 패널`은 같은 패널에서 이어가길 분명히 원할 때만 고릅니다. 새 탭/오른쪽은 별도 panel READY 계약을 따르고, 현재 패널은 slash 명령이면 바로, tool·Frame/TFT처럼 에이전트 응답 중이면 응답이 끝난 뒤 전환합니다. 새 탭·오른쪽 패널은 포커스된 패널이 아니라 요청이 나온 패널을 기준으로 열고, 사용자의 포커스는 열기 전 그대로 둡니다. 한 응답에서 여러 개를 열면 새 탭은 탭 하나에 같은 너비로 나란히, 오른쪽은 첫 패널 아래로 쌓습니다. 새 branch만 요청하면 현재 workspace에서 branch만 생성·전환하고, production 기반 branch 전환은 `/to-production`의 in-place 계약을 유지합니다(trunk 저장소에서는 해당 없음).
 
 생성 전 안전 게이트:
 - 사용자가 worktree topology를 명시적으로 허용하지 않았다면 만들지 않는다. branch 요청은 현재 workspace의 branch in-place 동작이다.
 - 조사 단계(`확인해볼래?`)에서는 만들지 않는다.
 - 조사/계획 맥락이 있으면 `worktree_create`가 아니라 `/wt fork` / `worktree_fork`로 현재 패널 대화를 source로 이어받는다. `/wt fork`의 기본은 전체 transcript 복사이며, 토큰/오염 위험 때문에 일부러 가볍게 넘길 때만 `--minimal-context`를 명시한다.
-- 핫픽스/production 작업은 반드시 `--hotfix` / `hotfix: true`로 production 기반에서 만든다.
+- production 브랜치를 따로 두는 저장소(release 방식)에서는 핫픽스/production 작업을 반드시 `--hotfix` / `hotfix: true`로 production 기반에서 만든다. 기준 브랜치 하나로 개발·운영에 배포하는 trunk 저장소(profile·`.pi/worktree.json`의 `productionBranch`가 `baseBranch`와 같거나 비어 있음)는 hotfix 구분이 없어 항상 기준 브랜치에서 만들고, `--hotfix`는 무시한 뒤 알린다. 설정이 없는 저장소는 기존처럼 release 방식이다.
 - fork child 패널(P1/P2)도 worktree를 만들 수 있다. 이때 source는 현재 패널 대화이며, 부모(P0) 대화를 기준으로 만들고 싶을 때만 부모 패널에서 명시적으로 실행한다.
 - profile이 bootstrap 대상으로 지정한 worktree에서 구현이 시작되면 `/wt`가 AI subagent orchestrator를 띄워 deterministic executor를 실행·진단하게 한다. domain은 profile이 정의한 dependency/env 등 marker로 확장할 수 있고, 수동 실행은 `/wt bootstrap --<domain>`, `/wt bootstrap --domain <name>`, `/wt bootstrap --env`, `/wt bootstrap --all`을 지원한다. 상태 확인은 `/wt bootstrap status`, deterministic fallback은 `/wt bootstrap --executor`.
+
+`/wt prune`은 남는 것이 없는 worktree만 정리한다. 커밋이 모두 기준 브랜치(release 저장소는 production 포함)에 들어갔거나 마지막 커밋 그대로 PR이 머지됐고, 미커밋 변경이 없고, 열린 패널이 쓰지 않는 경우다. 정리 전 대상과 유지 이유를 보여 주고 확인을 받는다(`--dry-run`은 목록만, `--yes`는 확인 생략). 큰 폴더 삭제는 뒤에서 이어진다.
 
 대시보드 상태: `backlog` / `active` / `done` / `archive`
 - `/wt switch`는 metadata-only 목록을 먼저 열고, 현재 화면에 보이는 행만 bounded concurrency로 Git 상태를 지연 갱신합니다.
