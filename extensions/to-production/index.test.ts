@@ -278,3 +278,47 @@ test("to-production executes clean setup in-place in a real git repo", async () 
 	assert.match(result.content[0].text, /production 기반 빈 branch로 준비/);
 	assert.match(git(repo, ["branch", "--list", "to-production/source-backup/*"]), /to-production\/source-backup\/source-/);
 });
+
+function seedRepo(prefix: string, branches: string[], worktreeConfig: Record<string, string>): string {
+	const root = mkdtempSync(join(tmpdir(), prefix));
+	const remote = join(root, "origin.git");
+	const seed = join(root, "seed");
+	const repo = join(root, "repo");
+	git(root, ["init", "--bare", remote]);
+	mkdirSync(join(seed, ".pi"), { recursive: true });
+	git(seed, ["init", "-b", branches[0]!]);
+	git(seed, ["config", "user.email", "pilee@example.test"]);
+	git(seed, ["config", "user.name", "pilee test"]);
+	writeFileSync(join(seed, "README.md"), "base\n");
+	writeFileSync(join(seed, ".pi", "worktree.json"), JSON.stringify(worktreeConfig));
+	git(seed, ["add", "-f", "README.md", ".pi/worktree.json"]);
+	git(seed, ["commit", "-m", "chore: base"]);
+	git(seed, ["remote", "add", "origin", remote]);
+	for (const branch of branches) git(seed, ["push", "origin", `HEAD:refs/heads/${branch}`]);
+	git(root, ["clone", remote, repo]);
+	git(repo, ["config", "user.email", "pilee@example.test"]);
+	git(repo, ["config", "user.name", "pilee test"]);
+	git(repo, ["switch", "-c", "feature/source", `origin/${branches[0]}`]);
+	return repo;
+}
+
+test("trunk 저장소에서는 --base 없이 실행하면 아무것도 바꾸지 않고 해당 없음으로 끝난다", async () => {
+	const repo = seedRepo("pilee-to-production-trunk-", ["main"], { baseBranch: "main", productionBranch: "main" });
+	const { tools } = registerFixture(gitPiExec);
+	const result = await tools.get("to_production").execute("call-trunk", { yes: true }, undefined, undefined, { cwd: repo, hasUI: false, ui: {} });
+
+	assert.equal(result.details.status, "not_applicable");
+	assert.match(result.content[0].text, /trunk 방식이라 따로 옮겨갈 production 브랜치가 없습니다/);
+	assert.equal(git(repo, ["branch", "--show-current"]).trim(), "feature/source");
+	assert.equal(git(repo, ["branch", "--list", "to-production/*"]).trim(), "");
+});
+
+test("production 브랜치 이름은 저장소 설정을 따른다", async () => {
+	const repo = seedRepo("pilee-to-production-release-", ["develop", "prod"], { baseBranch: "develop", productionBranch: "prod" });
+	const { tools } = registerFixture(gitPiExec);
+	const result = await tools.get("to_production").execute("call-release", { dryRun: true }, undefined, undefined, { cwd: repo, hasUI: false, ui: {} });
+
+	assert.equal(result.details.status, "dry_run");
+	assert.equal(result.details.target.baseRef, "origin/prod");
+	assert.equal(git(repo, ["branch", "--show-current"]).trim(), "feature/source");
+});

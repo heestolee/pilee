@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@mariozechner/pi-coding-agent";
 import { Type } from "typebox";
+import { resolveRepoBranchContext, type RepoBranchContext } from "../worktree/branch-model.ts";
 
 const DEFAULT_BASE_REF = "origin/production";
 const DEFAULT_SOURCE_BASE_CANDIDATES = ["origin/development", "origin/develop", "origin/main", "origin/master", "origin/HEAD"];
@@ -15,6 +16,8 @@ type UntrackedMode = "ask" | "skip" | "commit" | "block";
 interface ParsedArgs {
 	branch?: string;
 	baseRef: string;
+	baseExplicit: boolean;
+	sourceBaseRef?: string;
 	range?: string;
 	untrackedMode: UntrackedMode;
 	untrackedCommitMessage?: string;
@@ -66,7 +69,7 @@ interface Plan {
 interface RunResult {
 	report: string;
 	level: "info" | "warning" | "error";
-	status: "help" | "dry_run" | "cancelled" | "success";
+	status: "help" | "dry_run" | "cancelled" | "success" | "not_applicable";
 	plan?: Plan;
 	artifacts?: PreparedArtifacts;
 }
@@ -144,6 +147,7 @@ function parseArgs(args: string): ParsedArgs {
 	const tokens = splitArgs(args.trim());
 	const parsed: ParsedArgs = {
 		baseRef: DEFAULT_BASE_REF,
+		baseExplicit: false,
 		untrackedMode: "ask",
 		yes: false,
 		dryRun: false,
@@ -169,7 +173,7 @@ function parseArgs(args: string): ParsedArgs {
 		else if (token === "--untracked-mode") setUntrackedMode(parsed, normalizeUntrackedMode(nextValue()), token);
 		else if (token === "--untracked-message") parsed.untrackedCommitMessage = nextValue();
 		else if (token === "--branch" || token === "-b") parsed.branch = nextValue();
-		else if (token === "--base") parsed.baseRef = normalizeBaseRef(nextValue());
+		else if (token === "--base") { parsed.baseRef = normalizeBaseRef(nextValue()); parsed.baseExplicit = true; }
 		else if (token === "--range") parsed.range = nextValue();
 		else if (token === "--path") throw new Error("/to-production은 새 worktree를 만들지 않습니다. 별도 worktree가 필요하면 /wt fork --hotfix를 사용하세요.");
 		else if (token === "--message" || token === "-m") throw new Error("/to-production은 미커밋 diff를 자동 commit하지 않습니다. 먼저 commit한 뒤 cherry-pick 대상으로 만들거나 중단하세요.");
@@ -297,7 +301,7 @@ function sameRef(a: string | null | undefined, b: string | null | undefined): bo
 function sourceBaseCandidateRefs(parsed: ParsedArgs, upstream: string | null): string[] {
 	const seen = new Set<string>();
 	const candidates: string[] = [];
-	for (const ref of DEFAULT_SOURCE_BASE_CANDIDATES) {
+	for (const ref of [parsed.sourceBaseRef, ...DEFAULT_SOURCE_BASE_CANDIDATES].filter((value): value is string => Boolean(value))) {
 		if (sameRef(ref, upstream) || sameRef(ref, parsed.baseRef)) continue;
 		if (seen.has(ref)) continue;
 		seen.add(ref);
@@ -595,7 +599,7 @@ function helpText(): string {
 		"",
 		"Options:",
 		"  -b, --branch <name>       target branch 이름. 기본: hotfix/<source>-<timestamp>",
-		"  --base <remote/branch>    production base. 기본: origin/production",
+		"  --base <remote/branch>    production base. 기본: 저장소 설정의 production 브랜치(없으면 origin/production)",
 		"  --range <rev-range>       cherry-pick할 commit range를 명시. 기본: 현재 workspace 작업 commit 자동 추론",
 		"  --skip-untracked          untracked 파일은 현재 worktree에 그대로 두고 전환",
 		"  --commit-untracked        untracked 파일을 source에 commit한 뒤 그 commit까지 cherry-pick",
@@ -604,6 +608,7 @@ function helpText(): string {
 		"  -y, --yes                 확인창 생략",
 		"",
 		"Notes:",
+		"  production 브랜치가 따로 없는 trunk 저장소에서는 --base를 직접 주지 않는 한 아무것도 바꾸지 않습니다.",
 		"  새 worktree가 필요하면 /wt fork --hotfix를 사용하세요.",
 		"  미커밋 tracked/staged diff는 자동 처리하지 않습니다. 먼저 commit한 뒤 실행하세요.",
 	].join("\n");
@@ -627,6 +632,7 @@ function toolParamsToParsed(params: ToProductionToolParams): ParsedArgs {
 	return {
 		branch: params.branch?.trim() || undefined,
 		baseRef: normalizeBaseRef(params.base ?? DEFAULT_BASE_REF),
+		baseExplicit: Boolean(params.base?.trim()),
 		range: params.range?.trim() || undefined,
 		untrackedMode,
 		untrackedCommitMessage: params.untrackedCommitMessage?.trim() || undefined,
@@ -638,6 +644,13 @@ function toolParamsToParsed(params: ToProductionToolParams): ParsedArgs {
 
 async function executeToProduction(pi: ExtensionAPI, ctx: ExtensionContext, parsed: ParsedArgs): Promise<RunResult> {
 	if (parsed.help) return { report: helpText(), level: "info", status: "help" };
+
+	const repo = resolveRepoBranchContext({ cwd: ctx.cwd });
+	if (!parsed.baseExplicit && repo?.model === "trunk") return { report: trunkReport(repo), level: "info", status: "not_applicable" };
+	if (repo) {
+		parsed = { ...parsed, sourceBaseRef: `origin/${repo.baseBranch}` };
+		if (!parsed.baseExplicit) parsed = { ...parsed, baseRef: `origin/${repo.productionBranch}` };
+	}
 
 	const plan = await buildPlan(pi, ctx.cwd, parsed, ctx, { allowSourceMutation: !parsed.dryRun });
 	await fetchBase(pi, plan);
@@ -705,6 +718,15 @@ function resultDetails(result: RunResult, activation?: ToProductionActivationRes
 	};
 }
 
+function trunkReport(repo: RepoBranchContext): string {
+	return [
+		"## /to-production 해당 없음",
+		"",
+		`이 저장소는 \`${repo.baseBranch}\` 하나에 머지하면 개발·운영에 함께 배포되는 trunk 방식이라 따로 옮겨갈 production 브랜치가 없습니다.`,
+		`현재 브랜치에서 그대로 작업하고 \`${repo.baseBranch}\`으로 PR을 올리면 됩니다. 현재 worktree는 바꾸지 않았습니다.`,
+	].join("\n");
+}
+
 function errorReport(error: unknown): string {
 	const message = error instanceof Error ? error.message : String(error);
 	return `## /to-production 중단\n\n${message}\n\n자동 reset/clean/stash는 실행하지 않았습니다.`;
@@ -730,6 +752,7 @@ export default function toProduction(pi: ExtensionAPI) {
 		description: "Make the current worktree continue from a production-based branch in-place.",
 		promptSnippet: "Use to_production when the user asks to make the current workspace/worktree point at production/hotfix/hotfeature or says '/to-production으로 해줘' in natural language.",
 		promptGuidelines: [
+			"In a trunk repo (one base branch deploys to every environment) there is no production branch to move to; the tool reports not_applicable and changes nothing.",
 			"Use this dedicated tool instead of worktree_fork, worktree_create, manual git worktree add, checkout, stash, reset, or clean when the task is to make the current workspace continue on production/hotfix/hotfeature.",
 			"The user-facing contract is: the current worktree switches to a production-based target branch. Do not create a sibling worktree; if a new worktree is needed, tell the user to use /wt fork --hotfix.",
 			"If the current branch has existing work commits, the command/tool backs up the current HEAD and cherry-picks those commits onto the new production-based branch in the same worktree.",
@@ -742,7 +765,7 @@ export default function toProduction(pi: ExtensionAPI) {
 		parameters: Type.Object({
 			args: Type.Optional(Type.String({ description: "Raw /to-production argument string, e.g. '--range abc..HEAD --branch hotfix/COM-123/foo'. Do not combine with structured options." })),
 			branch: Type.Optional(Type.String({ description: "Target branch name." })),
-			base: Type.Optional(Type.String({ description: "Production base ref. Defaults to origin/production." })),
+			base: Type.Optional(Type.String({ description: "Production base ref. Defaults to the repo's configured production branch (origin/production without a profile). Trunk repos have none, so the tool reports not_applicable unless base is given." })),
 			range: Type.Optional(Type.String({ description: "Commit range to cherry-pick, e.g. abc123..HEAD." })),
 			untrackedMode: Type.Optional(Type.String({ description: "How to handle source untracked files: ask|skip|commit|block. UI default is ask; headless default blocks unless explicit." })),
 			untrackedCommitMessage: Type.Optional(Type.String({ description: "Source commit message when untrackedMode='commit'." })),
