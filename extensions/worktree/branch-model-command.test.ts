@@ -10,7 +10,7 @@ import test, { after } from "node:test";
 const home = realpathSync(mkdtempSync(join(tmpdir(), "pilee-wt-branch-model-")));
 process.env.HOME = home;
 process.env.PI_CODING_AGENT_DIR = join(home, ".pi", "agent");
-const { default: extension } = await import("./index.ts");
+const { default: extension, __worktreeForTests } = await import("./index.ts");
 const { SessionManager } = await import("@mariozechner/pi-coding-agent");
 after(() => rmSync(home, { recursive: true, force: true }));
 const execAsync = promisify(execFile);
@@ -122,4 +122,19 @@ test("/wt prune은 --dry-run에서 목록만 보여 주고, 확인 뒤에는 머
 	assert.match(notifications.join("\n"), /1개 정리 · 작업 기록·캡처 0개 파일을 .*worktree-archive\/trunk-prune에 보관/);
 	const manifest = JSON.parse(readFileSync(join(process.env.PI_CODING_AGENT_DIR!, "worktree-archive", "trunk-prune", "merged", "prune.json"), "utf8"));
 	assert.equal(manifest.branch, "feature/merged");
+});
+
+test("bootstrap은 생성 당시 기준 브랜치가 원격에서 사라졌으면 저장소의 현재 기준으로 바뀐 파일을 찾는다", async () => {
+	const { repo, git } = setupRepo("stale-base", { baseBranch: "main", productionBranch: "main" });
+	git(repo, "switch", "-c", "feature/stale", "origin/main");
+	mkdirSync(join(repo, "frontend")); writeFileSync(join(repo, "frontend", "page.tsx"), "x\n");
+	git(repo, "add", "frontend/page.tsx"); git(repo, "commit", "-m", "page");
+	const pi = { async exec(cmd: string, args: string[], options: any = {}) {
+		try { return { ...await execAsync(cmd, args, { ...options, encoding: "utf8" }), code: 0, killed: false }; }
+		catch (error: any) { return { code: typeof error.code === "number" ? error.code : 1, stdout: error.stdout ?? "", stderr: error.stderr ?? error.message, killed: false }; }
+	} };
+	const profile = { name: "stale-base", baseBranch: "main", bootstrap: { changedPathRules: [{ domain: "frontend", regex: "^frontend/" }] } };
+	const meta = { name: "stale", branch: "feature/stale", baseBranch: "development", createdAt: 0 };
+	const paths = await __worktreeForTests.collectBootstrapChangedPaths(pi as any, repo, profile as any, meta as any);
+	assert.ok(paths.includes("frontend/page.tsx"), paths.join(", "));
 });

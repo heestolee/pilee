@@ -1465,8 +1465,8 @@ async function collectBootstrapChangedPaths(pi: ExtensionAPI, repoRoot: string, 
 			if (path) changed.add(path);
 		}
 	}
-	const baseBranch = meta?.baseBranch ?? profile.baseBranch;
-	if (baseBranch) {
+	// 생성 당시 기준 브랜치가 원격에서 사라졌으면(예: trunk 전환으로 development 삭제) 저장소의 현재 기준으로 넘어간다.
+	for (const baseBranch of [...new Set([meta?.baseBranch, profile.baseBranch].filter((value): value is string => Boolean(value)))]) {
 		const baseRef = baseBranch.includes("/") ? baseBranch : `origin/${baseBranch}`;
 		const mergeBase = await pi.exec("git", ["merge-base", "HEAD", baseRef], { cwd: repoRoot });
 		const mergeBaseSha = (mergeBase.stdout ?? "").trim();
@@ -1475,6 +1475,7 @@ async function collectBootstrapChangedPaths(pi: ExtensionAPI, repoRoot: string, 
 			if (diff.code === 0) {
 				for (const path of (diff.stdout ?? "").split("\n").map((line) => line.trim()).filter(Boolean)) changed.add(path);
 			}
+			break;
 		}
 	}
 	return [...changed];
@@ -4324,3 +4325,5 @@ export default function (pi: ExtensionAPI) {
 		} catch { return {}; }
 	});
 }
+
+export const __worktreeForTests = { collectBootstrapChangedPaths };
