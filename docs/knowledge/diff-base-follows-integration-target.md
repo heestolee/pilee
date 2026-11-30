@@ -14,8 +14,8 @@ applies_to:
 source:
   - user-feedback:2026-07-23-diff-pr-base
   - user-feedback:2026-08-03-diff-worktree-base
-reviewed_at: 2026-08-03
-reviewed_commit: 4b69e4e270b66ad0b21ee7e5ad4aac69f69f5f16
+reviewed_at: 2026-11-30
+reviewed_commit: 1d8f1a7716891973d11153ab8f3a697df9f7a96c
 related:
   - diff-review-draft-handoff
   - change-integration-discipline

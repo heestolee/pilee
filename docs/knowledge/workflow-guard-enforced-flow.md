@@ -20,8 +20,8 @@ applies_to:
   - extensions/frame-studio
 source:
   - user-direction:2026-05-12-conductor-like-guards
-reviewed_at: 2026-11-16
-reviewed_commit: 42dcf5da538670f7c57156d2191d470131c5b077
+reviewed_at: 2026-11-30
+reviewed_commit: 1d8f1a7716891973d11153ab8f3a697df9f7a96c
 related:
   - workflow-weight-proportionality
   - validation-baseline-failure-cache

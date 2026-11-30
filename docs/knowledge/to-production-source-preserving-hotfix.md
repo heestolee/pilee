@@ -21,8 +21,8 @@ applies_to:
 source:
   - user-direction:2026-05-18-to-production-mvp
   - user-direction:2026-07-02-to-production-in-place
-reviewed_at: 2026-07-02
-reviewed_commit: 5e6348ad32a505cfa6186e1a2b34f2d84df21ce1
+reviewed_at: 2026-11-30
+reviewed_commit: 1d8f1a7716891973d11153ab8f3a697df9f7a96c
 related:
   - worktree-execution-boundary
   - worktree-creation-parent-gate

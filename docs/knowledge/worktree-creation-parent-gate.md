@@ -23,8 +23,8 @@ source:
   - user-direction:2026-05-17-full-worktree-fork-default
   - user-direction:2026-08-25-workspace-activation-redesign
   - user-direction:2026-09-02-pr-review-current-panel-or-tab
-reviewed_at: 2026-10-07
-reviewed_commit: 727572a6f13af5580d91027a24e1a8ffb32c5ee8
+reviewed_at: 2026-11-30
+reviewed_commit: 1d8f1a7716891973d11153ab8f3a697df9f7a96c
 related:
   - worktree-execution-boundary
   - worktree-session-continuity

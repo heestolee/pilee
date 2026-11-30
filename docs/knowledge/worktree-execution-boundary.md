@@ -23,8 +23,8 @@ source:
   - user-direction:2026-05-07-local-resolver
   - user-direction:2026-05-11-worktree-cwd-binding
   - user-direction:2026-09-02-pr-review-current-panel-or-tab
-reviewed_at: 2026-11-20
-reviewed_commit: 9a7af67831fd8cc3902678b4279a1ef686f50b27
+reviewed_at: 2026-11-30
+reviewed_commit: 1d8f1a7716891973d11153ab8f3a697df9f7a96c
 related:
   - worktree-session-continuity
   - session-identity-over-filenames
