@@ -24,7 +24,7 @@ source:
   - user-direction:2026-05-11-worktree-cwd-binding
   - user-direction:2026-09-02-pr-review-current-panel-or-tab
 reviewed_at: 2026-11-30
-reviewed_commit: ad0c79abaf3ff76aef7a28b40f6fb0bd12da8d38
+reviewed_commit: cbb24ed03cabd5ef758c66e84251ac038ba734b4
 related:
   - worktree-session-continuity
   - session-identity-over-filenames

@@ -37,7 +37,7 @@ source:
   - user-direction:2026-05-26-session-search-revive-actions
   - user-direction:2026-10-18-local-file-tui-preview
 reviewed_at: 2026-11-30
-reviewed_commit: ad0c79abaf3ff76aef7a28b40f6fb0bd12da8d38
+reviewed_commit: cbb24ed03cabd5ef758c66e84251ac038ba734b4
 related:
   - live-artifact-preview-pattern
   - backlog-source-session-provenance
