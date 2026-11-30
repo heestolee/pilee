@@ -133,7 +133,7 @@ function registerFrameWorktreeForkTool(pi: ExtensionAPI): void {
 			name: Type.Optional(Type.String({ description: "Optional worktree name." })),
 			ticket: Type.Optional(Type.String({ description: "Issue/ticket key. Defaults to the frame identity ticket when present." })),
 			note: Type.Optional(Type.String({ description: "Short note stored in worktree metadata." })),
-			hotfix: Type.Optional(Type.Boolean({ description: "Fork from production/hotfix base." })),
+			hotfix: Type.Optional(Type.Boolean({ description: "Fork from the production branch in repos that keep one. Ignored in trunk repos, which always fork from the base branch." })),
 			minimalContext: Type.Optional(Type.Boolean({ description: "Use minimal handoff instead of the default full transcript." })),
 			openTarget: workspaceOpenTargetParameter,
 		}),

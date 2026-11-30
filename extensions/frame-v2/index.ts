@@ -373,7 +373,7 @@ function registerFrameV2ForkTool(pi: ExtensionAPI): void {
 			name: Type.Optional(Type.String()),
 			ticket: Type.Optional(Type.String()),
 			note: Type.Optional(Type.String()),
-			hotfix: Type.Optional(Type.Boolean()),
+			hotfix: Type.Optional(Type.Boolean({ description: "Fork from the production branch in repos that keep one. Ignored in trunk repos, which always fork from the base branch." })),
 			minimalContext: Type.Optional(Type.Boolean()),
 			openTarget: workspaceOpenTargetParameter,
 		}),
