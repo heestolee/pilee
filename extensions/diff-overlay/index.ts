@@ -16,6 +16,7 @@ import { Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from
 import { fetchGitHubPrTarget, parseGitHubPrUrl } from "../pr-review/github-source.ts";
 import { readPrReviewWorkspaceMetadata, writePrReviewWorkspaceMetadata } from "../pr-review/workspace.ts";
 import { runPrReviewWorktreeFromCommandContext } from "../worktree/pr-review.ts";
+import { resolveRepoBranchContext } from "../worktree/branch-model.ts";
 
 // ─── Domain types ──────────────────────────────────────────────────────────
 
@@ -1051,9 +1052,12 @@ async function findPullRequestBase(pi: ExtensionAPI, cwd: string, branch: string
 	}
 }
 
-function inferredBaseBranches(branch: string): string[] {
-	if (branch.startsWith("hotfix/") || branch.startsWith("hotfeature/")) return ["production"];
-	return [];
+// production 브랜치를 따로 두는 저장소에서만 hotfix/hotfeature 브랜치를 그 브랜치 기준으로 본다.
+function inferredBaseBranches(cwd: string, branch: string): string[] {
+	if (!branch.startsWith("hotfix/") && !branch.startsWith("hotfeature/")) return [];
+	const repo = resolveRepoBranchContext({ cwd });
+	if (!repo) return ["production"];
+	return repo.model === "release" && repo.productionBranch ? [repo.productionBranch] : [];
 }
 
 async function findPrReviewWorkspaceBase(pi: ExtensionAPI, cwd: string, branch: string): Promise<MergeBaseInfo | null> {
@@ -1132,7 +1136,7 @@ export async function findMergeBase(
 
 	if (defaults.includes(branch)) return null;
 
-	for (const baseBranch of inferredBaseBranches(branch)) {
+	for (const baseBranch of inferredBaseBranches(cwd, branch)) {
 		const inferredMergeBase = await mergeBaseWithRefs(pi, cwd, baseBranch, [`origin/${baseBranch}`], "hotfix/hotfeature");
 		if (inferredMergeBase) return inferredMergeBase;
 	}

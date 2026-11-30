@@ -1510,6 +1510,20 @@ test("semantic correction cannot hide an original production base requirement", 
 	assert.equal(await h.hooks.tool_call({ toolName: "worktree_fork", toolCallId: "production", input }, h.ctx), undefined);
 });
 
+test("trunk 저장소에서는 production 의미 판단에 hotfix: true를 요구하지 않는다", async (t) => {
+	const root = await mkdtemp(join(tmpdir(), "pilee-guard-trunk-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	execFileSync("git", ["init", "-b", "main"], { cwd: root, stdio: "ignore" });
+	await mkdir(join(root, ".pi"), { recursive: true });
+	await writeFile(join(root, ".pi", "worktree.json"), JSON.stringify({ baseBranch: "main", productionBranch: "main" }));
+
+	const h = createHarness({ cwd: root });
+	const start = await h.hooks.before_agent_start({ prompt: "production 기준으로 이 PR 체크아웃해 둬", systemPrompt: "base" }, h.ctx);
+	const input = { name: "review" };
+	await adoptSemantic(h, start, { toolName: "worktree_fork", input, base: "production" });
+	assert.equal(await h.hooks.tool_call({ toolName: "worktree_fork", toolCallId: "trunk-production", input }, h.ctx), undefined);
+});
+
 test("status and scoped custom followups cannot use semantic adopt to expand authority", async () => {
 	for (const type of ["worktree-dependency-bootstrap", "untrusted-custom", "heestolee.study-hard.question-route", "pilee-meta-review-worker-request"]) {
 		const h = createHarness();

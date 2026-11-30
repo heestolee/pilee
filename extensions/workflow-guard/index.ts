@@ -30,6 +30,7 @@ import {
 } from "../utils/workspace-activation-contract.ts";
 import { formatWorkContextCard, gateWorkContext, loadOrDeriveWorkContext, type WorkContextCard, type WorkContextGateResult } from "../utils/work-context.ts";
 import { worktreeContinuationKind } from "../utils/worktree-continuation.ts";
+import { resolveRepoBranchContext } from "../worktree/branch-model.ts";
 
 type Intent = "answer" | "investigate" | "implement" | "hotfix" | "verify_report" | "audit" | "ship" | "knowledge" | "status_note" | "unknown";
 type WorkflowWeight = "none" | "light" | "standard" | "full";
@@ -132,7 +133,7 @@ const workflowGuardToolSchema = Type.Object({
 		authorization: Type.Optional(Type.Object({
 			toolName: Type.String({ description: "Exact workspace or high-risk bash tool to authorize. Does not grant unrelated mutation permission." }),
 			input: Type.Record(Type.String(), Type.Unknown(), { description: "Exact next tool input, including repository/target/base or bash command. One use only." }),
-			base: Type.Optional(Type.Union([Type.Literal("production"), Type.Literal("development"), Type.Literal("pr-head")], { description: "Semantically requested checkout base, not a keyword found in the prompt. For workspace creation, production requires hotfix:true; development requires hotfix:false or omission." })),
+			base: Type.Optional(Type.Union([Type.Literal("production"), Type.Literal("development"), Type.Literal("pr-head")], { description: "Semantically requested checkout base, not a keyword found in the prompt. For workspace creation in a repo with a separate production branch, production requires hotfix:true and development requires hotfix:false or omission. Trunk repos (one base branch for every environment) ignore hotfix." })),
 		})),
 	}, { description: "Trusted main-agent semantic correction tied to the original request. Never infer permission from status/custom prose or override explicit denials." })),
 	topic: Type.Optional(Type.String({ description: "Audit topic or friction summary." })),
@@ -974,11 +975,13 @@ function applySemanticAssessment(
 			if (original.allowedActions.includes("branch-in-place") && !original.allowedActions.includes(action)) {
 				throw new Error("branch/in-place 요청은 worktree 생성·전환 권한이 아닙니다.");
 			}
-			if (action === "create-worktree" && authorization.base === "production" && input.hotfix !== true) {
-				throw new Error("원 요청의 production/hotfix base를 보존해야 합니다. hotfix: true가 필요합니다.");
-			}
-			if (action === "create-worktree" && authorization.base === "development" && input.hotfix === true) {
-				throw new Error("의미 판단으로 지정한 development base와 hotfix: true가 일치하지 않습니다.");
+			const baseMismatch = action === "create-worktree"
+				&& ((authorization.base === "production" && input.hotfix !== true) || (authorization.base === "development" && input.hotfix === true));
+			// trunk 저장소는 기준 브랜치 하나라 hotfix 값이 기준을 바꾸지 않는다.
+			if (baseMismatch && resolveRepoBranchContext({ repoName: typeof input.repo === "string" ? input.repo : undefined, cwd: state.request.cwd })?.model !== "trunk") {
+				throw new Error(authorization.base === "production"
+					? "원 요청의 production/hotfix base를 보존해야 합니다. hotfix: true가 필요합니다."
+					: "의미 판단으로 지정한 development base와 hotfix: true가 일치하지 않습니다.");
 			}
 			const previous = state.workspaceAuthorization.events.findLast((event) => event.scope?.requestId === state.request!.id
 				&& sameSemanticToolCall(event.scope.toolName, event.scope.input, toolName, input));

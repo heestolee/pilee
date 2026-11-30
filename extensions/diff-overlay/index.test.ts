@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -668,6 +669,29 @@ test("hotfix branch uses production when no pull request exists", async () => {
 
 	const result = await findMergeBase(pi as any, "/repo", "hotfix/fix-reservation");
 	assert.deepEqual(result, { commit: mergeBase, baseBranch: "production", baseSource: "hotfix/hotfeature" });
+});
+
+test("trunk 저장소의 hotfix 브랜치는 남아 있는 production 대신 origin/HEAD를 기준으로 본다", async () => {
+	const root = await mkdtemp(join(tmpdir(), "pilee-diff-trunk-"));
+	try {
+		execFileSync("git", ["init", "-b", "main"], { cwd: root, stdio: "ignore" });
+		await mkdir(join(root, ".pi"), { recursive: true });
+		await writeFile(join(root, ".pi", "worktree.json"), JSON.stringify({ baseBranch: "main", productionBranch: "main" }));
+		const mergeBase = "d".repeat(40);
+		const { pi, calls } = mockPi((command, args) => {
+			const joined = args.join(" ");
+			if (command === "gh") return { code: 1, stderr: "no pull requests found" };
+			if (command === "git" && joined === "symbolic-ref refs/remotes/origin/HEAD --short") return { code: 0, stdout: "origin/main\n" };
+			if (command === "git" && joined === "merge-base HEAD origin/main") return { code: 0, stdout: `${mergeBase}\n` };
+			throw new Error(`unexpected call: ${command} ${joined}`);
+		});
+
+		const result = await findMergeBase(pi as any, root, "hotfix/fix-reservation");
+		assert.deepEqual(result, { commit: mergeBase, baseBranch: "main", baseSource: "origin/HEAD" });
+		assert.equal(calls.some((call) => call.args.join(" ").includes("production")), false);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });
 
 test("pull request lookup still wins when the head branch has a default-branch name", async () => {

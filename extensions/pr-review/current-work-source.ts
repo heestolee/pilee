@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { basename, resolve, sep } from "node:path";
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 import { enrichReviewSourceDeclarations } from "./declarations.ts";
+import { resolveRepoBranchContext } from "../worktree/branch-model.ts";
 import { captureUnifiedDiff } from "./evidence.ts";
 import { createPrReviewRun, type PrReviewRunState, type PrReviewTarget } from "./run.ts";
 
@@ -24,7 +25,11 @@ async function currentWorkBase(pi: Pick<ExtensionAPI, "exec">, root: string, bra
 		const worktree = JSON.parse(readFileSync(resolve(root, ".pi", "worktree-meta.json"), "utf8")) as Record<string, unknown>;
 		if (worktree.branch === branch && typeof worktree.baseBranch === "string") candidates.push(worktree.baseBranch);
 	} catch {}
-	if (branch.startsWith("hotfix/") || branch.startsWith("hotfeature/")) candidates.push("production");
+	if (branch.startsWith("hotfix/") || branch.startsWith("hotfeature/")) {
+		const repo = resolveRepoBranchContext({ cwd: root });
+		if (!repo) candidates.push("production");
+		else if (repo.model === "release" && repo.productionBranch) candidates.push(repo.productionBranch);
+	}
 	try {
 		const result = await pi.exec("gh", ["pr", "view", branch, "--json", "baseRefName"], { cwd: root, timeout: 30_000 });
 		if (result.code === 0) {
