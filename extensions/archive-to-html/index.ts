@@ -8,13 +8,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, ToolResultEvent } from "@mariozechner/pi-coding-agent";
 import { complete, getModel, type Api, type Message, type Model } from "@mariozechner/pi-ai";
 import { buildStaticTftStudioHtmlFromTranscript, resumeTftStudioFromTranscript, tftStudioElkBundleSource } from "../frame-studio/index.ts";
-import { openCompanionHtml } from "../utils/companion-window.ts";
+import { Type } from "typebox";
+import { openCompanionHtml, openCompanionUrl } from "../utils/companion-window.ts";
 import { expandProfileTemplate, loadArtifactBrowserProfiles, loadConductorProfiles } from "../utils/private-profiles.ts";
 import { webviewCopyCss, webviewCopyScript } from "../utils/webview-copy.ts";
-import { exportSessionFileToHtml, isPiSessionFile, openFile, SESSION_EXPORT_DIR } from "../utils/session-export.js";
+import { expandHome, exportSessionFileToHtml, isPiSessionFile, openFile, SESSION_EXPORT_DIR } from "../utils/session-export.ts";
 import { openSessionInGhosttyTab, type ArchiveSessionOpenTarget } from "./session-open.ts";
 import { searchSessionCandidates, type ConversationSearchResponse, type ConversationSearchResult, type ConversationSessionCandidate } from "./session-search.ts";
-import { registerVerifyReportLive } from "./verify-report-live.js";
+import { registerVerifyReportLive } from "./verify-report-live.ts";
 
 const ARCHIVE_DIR = path.join(os.homedir(), "Documents", "agent-history", "분류 전");
 const FRAME_TRANSCRIPTS_DIR = path.join(os.homedir(), ".pi", "agent", "frame-studio", "transcripts");
@@ -243,9 +244,21 @@ function resolveLocalImageAsset(src: string, htmlDir: string, htmlFilePath?: str
 	return null;
 }
 
-function inlineLocalImageSrc(html: string, htmlDir: string, htmlFilePath?: string, cwd?: string): string {
+function inlineLocalImageSrc(html: string, htmlDir: string, htmlFilePath?: string, cwd?: string, localOnly = false): string {
 	return html.replace(/(<img\b[^>]*\bsrc=["'])([^"']+)(["'][^>]*>)/gi, (match, prefix, src, suffix) => {
-		const assetPath = resolveLocalImageAsset(src, htmlDir, htmlFilePath, cwd);
+		let assetPath: string | null = null;
+		if (localOnly) {
+			if (/^(https?:|data:|blob:)/i.test(src)) return match;
+			try {
+				const candidate = /^file:/i.test(src) ? fileURLToPath(src) : path.resolve(htmlDir, decodeURIComponent(src.split(/[?#]/)[0]));
+				assetPath = existingFilePath(candidate);
+				if (!assetPath) return match;
+				const relative = path.relative(htmlDir, assetPath);
+				if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || !MEDIA_EXTENSIONS.has(path.extname(assetPath).toLowerCase()) || fs.statSync(assetPath).size > MAX_INLINE_MEDIA_BYTES) return match;
+			} catch { return match; }
+		} else {
+			assetPath = resolveLocalImageAsset(src, htmlDir, htmlFilePath, cwd);
+		}
 		if (!assetPath) return match;
 		const b64 = fs.readFileSync(assetPath).toString("base64");
 		return `${prefix}data:${mimeFor(assetPath)};base64,${b64}${suffix}`;
@@ -843,11 +856,19 @@ async function suggestSessionClassification(filePath: string, ctx?: Pick<Extensi
 	}
 }
 
-function artifactPreviewInnerHtml(filePath: string, options: { full?: boolean; intent?: EvidenceIntent; cwd?: string } = {}): { title: string; html: string } {
+function artifactPreviewInnerHtml(filePath: string, options: { full?: boolean; intent?: EvidenceIntent; cwd?: string; isolated?: boolean } = {}): { title: string; html: string } {
 	const ext = path.extname(filePath).toLowerCase();
+	if (ext === ".md" || ext === ".markdown") {
+		const preview = readTextPreview(filePath, 2 * 1024 * 1024);
+		if (preview.truncated) throw new Error("Markdown 미리보기는 2 MB 이하 파일만 지원합니다.");
+		return { title: path.basename(filePath), html: `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
+		body{margin:0;padding:28px;background:#fafaf9;color:#292524;font:16px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}main{max-width:960px;margin:auto;overflow-wrap:anywhere}h1,h2,h3{line-height:1.3}h1,h2{border-bottom:1px solid #e7e5e4;padding-bottom:.4em}a{color:#6d28d9}pre{overflow:auto;padding:16px;border-radius:10px;background:#292524;color:#fafaf9}code{font-family:ui-monospace,monospace}table{border-collapse:collapse;width:100%;margin:20px 0}th,td{border:1px solid #d6d3d1;padding:8px 12px;text-align:left}th{background:#f5f3ff}blockquote{margin-left:0;padding-left:16px;border-left:4px solid #c4b5fd}
+		</style></head><body><main>${renderMarkdownLite(preview.text, 0)}</main></body></html>` };
+	}
 	if (ext === ".html" || ext === ".htm") {
 		const htmlDir = path.dirname(filePath);
-		const html = inlineLocalImageSrc(fs.readFileSync(filePath, "utf-8"), htmlDir, filePath, options.cwd);
+		const source = fs.readFileSync(filePath, "utf-8");
+		const html = inlineLocalImageSrc(source, htmlDir, filePath, options.cwd, options.isolated);
 		return { title: artifactTitle(html, filePath), html };
 	}
 	if (ext === ".json" && filePath.startsWith(FRAME_TRANSCRIPTS_DIR)) {
@@ -871,8 +892,11 @@ function sanitizePreviewReturnTo(value: string | null | undefined): string {
 	return trimmed;
 }
 
-function buildArtifactPreviewHtml(filePath: string, options: { full?: boolean; returnTo?: string; intent?: EvidenceIntent; cwd?: string } = {}): string {
+function buildArtifactPreviewHtml(filePath: string, options: { full?: boolean; returnTo?: string; intent?: EvidenceIntent; cwd?: string; isolated?: boolean } = {}): string {
 	const { title, html } = artifactPreviewInnerHtml(filePath, options);
+	const content = options.isolated
+		? `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">${html}`
+		: html;
 	const returnTo = sanitizePreviewReturnTo(options.returnTo);
 	return `<!doctype html>
 <html lang="ko">
@@ -901,14 +925,15 @@ function buildArtifactPreviewHtml(filePath: string, options: { full?: boolean; r
 		<div class="title">
 			<strong>${escapeHtml(title)}</strong>
 			<span>${escapeHtml(filePath)}</span>
+			${options.isolated ? '<span>읽기 전용 미리보기 · 스크립트와 외부 리소스는 실행하지 않습니다.</span>' : ""}
 		</div>
 		<div class="actions">
-			<button type="button" data-return-to="${escapeAttr(returnTo)}" onclick="location.href=this.dataset.returnTo||'/'">이전</button>
+			${options.isolated ? "" : `<button type="button" data-return-to="${escapeAttr(returnTo)}" onclick="location.href=this.dataset.returnTo||'/'">이전</button>`}
 			<button type="button" data-path="${escapeAttr(filePath)}" onclick="openOriginal(this)">브라우저에서 열기</button>
 			<button type="button" onclick="window.close()">닫기</button>
 		</div>
 	</div>
-	<iframe srcdoc="${escapeAttr(html)}" title="${escapeAttr(title)}"></iframe>
+	<iframe ${options.isolated ? 'sandbox=""' : ""} srcdoc="${escapeAttr(content)}" title="${escapeAttr(title)}"></iframe>
 <script>
 async function openOriginal(button){var label=button.textContent;button.disabled=true;button.textContent='브라우저 여는 중...';try{var res=await fetch('/open?target=browser&path='+encodeURIComponent(button.dataset.path||''),{method:'POST'});if(!res.ok)throw new Error(await res.text());button.textContent='열기 요청됨';setTimeout(function(){button.textContent=label;button.disabled=false;},1400);}catch(e){button.textContent='열기 실패';button.title=String(e&&e.message||e);setTimeout(function(){button.textContent=label;button.disabled=false;},2200);}}
 </script>
@@ -966,12 +991,25 @@ async function openMediaArtifact(pi: ExtensionAPI, filePath: string, browserOnly
 
 async function openAnyArtifact(pi: ExtensionAPI, filePath: string, browserOnly = false, cwd = process.cwd(), ctx?: ExtensionContext | ExtensionCommandContext): Promise<"glimpse" | "browser"> {
 	const resolved = fs.realpathSync(filePath);
+	const stat = fs.statSync(resolved);
+	if (!stat.isFile()) throw new Error(`일반 파일이 아닙니다: ${filePath}`);
 	const ext = path.extname(resolved).toLowerCase();
-	if (ext === ".html" || ext === ".htm") return openHtmlArtifact(pi, resolved, browserOnly, ctx);
+	if ([".md", ".markdown", ".html", ".htm"].includes(ext) || MEDIA_EXTENSIONS.has(ext)) {
+		const maxBytes = MEDIA_EXTENSIONS.has(ext) ? 40 * 1024 * 1024 : 2 * 1024 * 1024;
+		if (stat.size > maxBytes) throw new Error(`미리보기 크기 제한을 초과했습니다 (${formatBytes(maxBytes)}): ${path.basename(resolved)}`);
+		const html = buildArtifactPreviewHtml(resolved, { isolated: true });
+		const data: ArtifactBrowserData = { piUnits: [], conductors: [], reports: [], webSearches: [], mcpArtifacts: [], frames: [], planningDocs: [], captures: [], generatedAt: new Date() };
+		const url = await startArtifactBrowserServer(pi, data, cwd, undefined, { path: resolved, html });
+		if (!browserOnly && ctx) {
+			const companion = await openCompanionUrl(pi, ctx, url, path.basename(resolved), { width: 1280, height: 900, openLinks: false });
+			if (companion.window) return "glimpse";
+		}
+		await openUrlOrPathInSystem(pi, url);
+		return "browser";
+	}
 	if (ext === ".json" && resolved.startsWith(FRAME_TRANSCRIPTS_DIR)) {
 		return openHtmlStringArtifact(pi, buildFrameTranscriptStandaloneHtml(resolved), path.basename(resolved), browserOnly, ctx);
 	}
-	if (MEDIA_EXTENSIONS.has(ext)) return openMediaArtifact(pi, resolved, browserOnly, collectEvidenceIntentIndex(cwd).get(resolved), ctx);
 	if (ext === ".jsonl" || isSessionJsonlPath(resolved)) {
 		const exportPath = await exportSessionArtifactToHtml(pi, resolved);
 		if (browserOnly) {
@@ -980,12 +1018,12 @@ async function openAnyArtifact(pi: ExtensionAPI, filePath: string, browserOnly =
 		}
 		return openHtmlArtifact(pi, exportPath, false, ctx);
 	}
-	await openInSystemBrowser(pi, resolved);
-	return "browser";
+	throw new Error(`지원하지 않는 artifact 형식입니다: ${ext || "확장자 없음"}`);
 }
 
 function toAbsolutePath(filePath: string, cwd: string): string {
-	return path.isAbsolute(filePath) ? filePath : path.resolve(cwd, filePath);
+	const expanded = expandHome(filePath.replace(/^@/, ""));
+	return path.resolve(cwd, expanded);
 }
 
 function parseShowReportArgs(args: string, cwd: string): { browserOnly: boolean; explicitPath: string } {
@@ -1013,12 +1051,12 @@ export default function (pi: ExtensionAPI) {
 
 		const parsed = parseShowReportArgs(args, ctx.cwd);
 		if (parsed.explicitPath) {
-			if (!fs.existsSync(parsed.explicitPath)) {
-				ctx.ui.notify(`artifact를 찾을 수 없습니다: ${parsed.explicitPath}`, "warning");
-				return;
+			try {
+				const mode = await openAnyArtifact(pi, parsed.explicitPath, parsed.browserOnly, ctx.cwd, ctx);
+				ctx.ui.notify(`🗂️ ${mode === "glimpse" ? "Glimpse" : "브라우저"} 열기 요청 → ${path.basename(parsed.explicitPath)}`, "info");
+			} catch (error) {
+				ctx.ui.notify(`artifact 열기 실패: ${error instanceof Error ? error.message : String(error)}`, "error");
 			}
-			const mode = await openAnyArtifact(pi, parsed.explicitPath, parsed.browserOnly, ctx.cwd, ctx);
-			ctx.ui.notify(`🗂️ ${mode === "glimpse" ? "Glimpse" : "브라우저"} 열기 → ${path.basename(parsed.explicitPath)}`, "info");
 			return;
 		}
 
@@ -1033,8 +1071,27 @@ export default function (pi: ExtensionAPI) {
 		ctx.ui.notify(`🗂️ Archive ${mode === "glimpse" ? "Glimpse" : "브라우저"} 열기 · Pi ${artifacts.piUnits.length} · Conductor ${artifacts.conductors.length} · web ${artifacts.webSearches.length} · MCP ${artifacts.mcpArtifacts.length} · reports ${artifacts.reports.length}`, "info");
 	};
 
+	pi.registerTool({
+		name: "open_artifact",
+		label: "산출물 열기",
+		description: "사용자에게 검토를 요청할 로컬 Markdown, HTML, 이미지 파일을 실제 창으로 엽니다. /archive의 명시적 파일 열기와 같은 경로입니다. 파일 생성마다 자동 호출하지 마세요. 열기 요청은 렌더 확인이나 사용자 승인 증거가 아닙니다.",
+		parameters: Type.Object({
+			path: Type.String({ description: "열 파일 경로. 상대 경로는 현재 세션 cwd 기준입니다." }),
+			browser: Type.Optional(Type.Boolean({ description: "Glimpse 대신 시스템 브라우저로 엽니다." })),
+		}),
+		async execute(_id, params, signal, _onUpdate, ctx) {
+			signal?.throwIfAborted();
+			const filePath = toAbsolutePath(params.path.trim(), ctx.cwd);
+			const mode = await openAnyArtifact(pi, filePath, params.browser, ctx.cwd, ctx);
+			return {
+				content: [{ type: "text", text: `${mode === "glimpse" ? "Glimpse" : "브라우저"} 열기를 요청했습니다: ${path.basename(filePath)}. 사용자 검토·승인을 뜻하지 않습니다.` }],
+				details: { status: "open-requested", path: fs.realpathSync(filePath), mode },
+			};
+		},
+	});
+
 	pi.registerCommand("archive", {
-		description: "Pi 이력·Conductor 이력·웹 검색·검증 리포트·TFT/기획·캡처 미디어를 Artifact Browser로 열기. Usage: /archive [--browser] [path]",
+		description: "산출물 탐색 또는 Markdown·HTML·이미지 파일을 창으로 열기. Usage: /archive [--browser] [path]",
 		handler: openArchiveCommand,
 	});
 
@@ -1613,15 +1670,25 @@ function jsonResponse(res: ServerResponse, status: number, payload: unknown) {
 	res.end(JSON.stringify(payload));
 }
 
-function startArtifactBrowserServer(pi: ExtensionAPI, data: ArtifactBrowserData, cwd: string, ctx?: ExtensionCommandContext): Promise<string> {
-	const allowedPaths = artifactBrowserAllowedPaths(data);
+function startArtifactBrowserServer(pi: ExtensionAPI, data: ArtifactBrowserData, cwd: string, ctx?: ExtensionCommandContext, explicitFile?: { path: string; html: string }): Promise<string> {
+	const allowedPaths = explicitFile ? new Set([explicitFile.path]) : artifactBrowserAllowedPaths(data);
 	const intentByPath = captureIntentByPath(data.captures);
 	const server = createServer(async (req, res) => {
 		try {
+			const address = server.address();
+			const origin = address && typeof address !== "string" ? `http://127.0.0.1:${address.port}` : "";
+			if (explicitFile && (req.headers.host !== origin.slice(7) || (req.headers.origin && req.headers.origin !== origin) || req.headers["sec-fetch-site"] === "cross-site")) {
+				jsonResponse(res, 403, { ok: false, error: "다른 origin의 artifact 접근은 허용하지 않습니다." });
+				return;
+			}
 			const url = new URL(req.url || "/", "http://127.0.0.1");
+			if (explicitFile && !["/", "/preview", "/open"].includes(url.pathname)) {
+				jsonResponse(res, 404, { ok: false, error: "not found" });
+				return;
+			}
 			if (req.method === "GET" && url.pathname === "/") {
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-				res.end(buildArtifactBrowserHtml(data, cwd));
+				res.end(explicitFile?.html ?? buildArtifactBrowserHtml(data, cwd));
 				return;
 			}
 			if (req.method === "GET" && url.pathname === "/elk.bundled.js") {
@@ -1646,7 +1713,7 @@ function startArtifactBrowserServer(pi: ExtensionAPI, data: ArtifactBrowserData,
 					return;
 				}
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-				res.end(buildArtifactPreviewHtml(resolved, { full: url.searchParams.get("full") === "1", returnTo, intent: intentByPath.get(resolved), cwd }));
+				res.end(explicitFile?.html ?? buildArtifactPreviewHtml(resolved, { full: url.searchParams.get("full") === "1", returnTo, intent: intentByPath.get(resolved), cwd }));
 				return;
 			}
 			if (req.method === "GET" && url.pathname === "/session-search") {
@@ -3510,7 +3577,7 @@ function renderInlineMarkdown(value: string): string {
 		.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 }
 
-function renderMarkdownLite(markdown: string): string {
+function renderMarkdownLite(markdown: string, headingOffset = 1): string {
 	const lines = markdown.split(/\r?\n/);
 	const out: string[] = [];
 	let inList = false;
@@ -3530,7 +3597,9 @@ function renderMarkdownLite(markdown: string): string {
 		}
 	};
 
-	for (const line of lines) {
+	const tableCells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|"));
+	for (let index = 0; index < lines.length; index++) {
+		const line = lines[index];
 		if (line.trim().startsWith("```")) {
 			if (inCode) closeCode();
 			else {
@@ -3548,10 +3617,23 @@ function renderMarkdownLite(markdown: string): string {
 			closeList();
 			continue;
 		}
-		const heading = line.match(/^(#{1,4})\s+(.+)$/);
+		const separator = lines[index + 1];
+		if (line.includes("|") && separator?.includes("|") && tableCells(separator).every((cell) => /^:?-{3,}:?$/.test(cell))) {
+			closeList();
+			const headers = tableCells(line);
+			out.push(`<table><thead><tr>${headers.map((cell) => `<th>${renderInlineMarkdown(cell)}</th>`).join("")}</tr></thead><tbody>`);
+			index++;
+			while (lines[index + 1]?.includes("|") && lines[index + 1].trim()) {
+				const cells = tableCells(lines[++index]);
+				out.push(`<tr>${headers.map((_, column) => `<td>${renderInlineMarkdown(cells[column] ?? "")}</td>`).join("")}</tr>`);
+			}
+			out.push("</tbody></table>");
+			continue;
+		}
+		const heading = line.match(/^(#{1,6})\s+(.+)$/);
 		if (heading) {
 			closeList();
-			const level = Math.min(heading[1].length + 1, 5);
+			const level = Math.min(heading[1].length + headingOffset, 6);
 			out.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`);
 			continue;
 		}
