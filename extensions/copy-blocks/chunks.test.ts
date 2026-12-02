@@ -34,6 +34,29 @@ test("nested fenced code and literal triple fences inside four-backtick examples
 	assert.deepEqual(reparsed.chunks.filter((chunk) => chunk.codeNumber).map((chunk) => chunk.text), doc.chunks.filter((chunk) => chunk.codeNumber).map((chunk) => chunk.text));
 });
 
+test("a sibling list item after nested code never becomes part of the displayed code", () => {
+	for (const ending of ["", "\n"]) {
+		const doc = parseCopyDocument("- a\n\n  ~~~sh\n  echo hi\n  ~~~\n- b" + ending);
+		const displayed = parseCopyDocument(doc.numberedMarkdown);
+		assert.deepEqual(displayed.chunks.filter((chunk) => chunk.kind === "code").map((chunk) => chunk.text), ["echo hi"]);
+		assert.equal(doc.chunks.at(-1)?.text, "- b");
+		assert.equal(displayed.chunks.at(-1)?.text, "- b");
+		assert.match(doc.numberedMarkdown, /~~~\n- b/);
+	}
+});
+
+test("task-list checkboxes are displayed and copied once without turning labels into indented code", () => {
+	for (const checked of [" ", "x"]) {
+		const source = `- [${checked}] run\n\n  ~~~sh\n  echo hi\n  ~~~\n- next`;
+		const doc = parseCopyDocument(source);
+		const displayed = parseCopyDocument(doc.numberedMarkdown);
+		assert.deepEqual(doc.chunks.map((chunk) => chunk.text), [`- [${checked}] run`, "echo hi", "- next"]);
+		assert.deepEqual(displayed.chunks.filter((chunk) => chunk.kind === "code").map((chunk) => chunk.text), ["echo hi"]);
+		assert.equal((doc.numberedMarkdown.match(/\[[ x]\] run/g) ?? []).length, 1);
+		assert.equal(copySelection(doc, new Set([0, 1, 2]), 0), `- [${checked}] run\n\necho hi\n\n- next`);
+	}
+});
+
 test("unfinished stream fence still exposes the actual code without manufacturing a closing fence", () => {
 	const doc = parseCopyDocument("```sh\necho partial");
 	assert.equal(doc.chunks[0].text, "echo partial");

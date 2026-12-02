@@ -28,9 +28,14 @@ export function parseCopyDocument(source: string): CopyDocument {
 	};
 	const visit = (tokens: Token[], itemPrefix = ""): string => {
 		let first = true;
+		let copyPrefix = itemPrefix;
 		return tokens.map((token) => {
 			if (token.type === "space") return token.raw;
-			const prefix = first ? itemPrefix : "";
+			if (token.type === "checkbox") {
+				copyPrefix += token.raw;
+				return token.raw;
+			}
+			const prefix = first ? copyPrefix : "";
 			first = false;
 			if (token.type === "code") {
 				const number = ++codeNumber;
@@ -45,9 +50,11 @@ export function parseCopyDocument(source: string): CopyDocument {
 						return item.raw;
 					}
 					// Keep nested code separately selectable, while preserving list syntax in display.
-					const marker = item.raw.match(/^(\s*(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/)?.[1] ?? "- ";
-					const body = visit(item.tokens, marker);
-					return body.split("\n").map((line, i) => `${i ? " ".repeat(marker.length) : marker}${line}`).join("\n");
+					// The checkbox is a separate lexer token, not part of the list indentation.
+					const marker = item.raw.match(/^(\s*(?:[-+*]|\d+[.)])[ \t]+)/)?.[1] ?? "- ";
+					const body = withoutFinalNewlines(visit(item.tokens, marker));
+					const ending = item.raw.match(/\n+$/)?.[0] ?? "";
+					return body.split("\n").map((line, i) => `${i ? " ".repeat(marker.length) : marker}${line}`).join("\n") + ending;
 				}).join("");
 			}
 			if (token.type === "blockquote" && hasCode(token.tokens)) {
