@@ -257,6 +257,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 | extension | `extensions/idle-screensaver` | [Idle UI는 장식이 아니라 ambient status다](./docs/knowledge/ambient-status-surfaces.md)<br>[색상은 정보 위계다](./docs/knowledge/theme-information-hierarchy.md) |
 | extension | `extensions/interactive-shell` | [Interactive shell은 bash가 아닌 터미널 세션이다](./docs/knowledge/interactive-shell-overlay-tool.md) |
 | extension | `extensions/learning-companion` | [학습노트 companion은 독립 canonical을 sidecar로 연결한다](./docs/knowledge/learning-note-companion-artifact.md)<br>[Study Hard 엔진은 public이고 개인 publisher만 private다](./docs/knowledge/study-hard-public-engine-private-publisher.md) |
+| extension | `extensions/live-evidence` | [화면과 로그를 함께 보여줄 때는 원본 출처와 관찰 시점을 드러낸다](./docs/knowledge/screen-log-evidence.md) |
 | extension | `extensions/mcp-bridge` | [검토 산출물은 다시 열 수 있어야 한다](./docs/knowledge/artifact-archive-reopenability.md)<br>[Deterministic fallback은 workflow를 보존한다](./docs/knowledge/deterministic-fallbacks-preserve-workflow.md)<br>[MCP 결과는 구조화 출력부터 digest-first로 다룬다](./docs/knowledge/mcp-digest-first-artifacts.md)<br>[MCP runtime은 장시간 세션에서 self-healing해야 한다](./docs/knowledge/mcp-runtime-self-healing.md)<br>[MCP stderr는 TUI 출력이 아니다](./docs/knowledge/mcp-stderr-isolation.md)<br>[터미널 연동은 host adapter로 다룬다](./docs/knowledge/terminal-host-integration.md)<br>[도구 출력은 대화 흐름을 침범하지 않는다](./docs/knowledge/tool-output-noise-management.md) |
 | extension | `extensions/memory-layer` | [자동 로드 컨텍스트는 최소 surface만 가진다](./docs/knowledge/context-loading-minimal-surface.md) |
 | extension | `extensions/notify` | [터미널 연동은 host adapter로 다룬다](./docs/knowledge/terminal-host-integration.md) |
@@ -338,7 +339,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 ## Extensions
 
 <!-- PILEE_README_EXTENSIONS_START -->
-65개. 도구를 등록하지 않는 익스텐션(spinner, session-title 등)은 토큰 영향 0.
+66개. 도구를 등록하지 않는 익스텐션(spinner, session-title 등)은 토큰 영향 0.
 
 > `extensions/*`와 `scripts/knowledge.mjs`의 inventory metadata에서 생성됩니다. 변경 후 `node scripts/knowledge.mjs --graph`로 갱신합니다.
 
@@ -402,6 +403,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 | **read-tool-override** | Read tool 출력 preview/range 렌더링 override |
 | **edit-tool-override** | Edit tool 사전 diff preview와 side-by-side 결과 렌더링 override |
 | **interactive-shell** | 인터랙티브/장시간 셸을 overlay·hands-free·dispatch 모드로 실행 |
+| **live-evidence** | `live_evidence` — 실제 화면 PNG와 로그를 나란히 보고 출처·관찰 시각과 함께 고정 보존 |
 | **tasks** | 영역별 work-map overlay + 태스크 CRUD + `Ctrl+Shift+T`/`Ctrl+Shift+O` |
 | **auto-commit** | 명시 JSON plan 기반 commit/push 실행 도구 |
 | **tui-ask** | 터미널 overlay 질문 도구 — single/multi/text decision gate |

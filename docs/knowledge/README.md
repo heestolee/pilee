@@ -165,6 +165,7 @@ node scripts/knowledge.mjs --confirm verify-report-workflow
 |---|---|---:|---:|---:|---|
 | [완료 선언은 증거 뒤에만 온다](./evidence-first-verification-gate.md) | active | high | 2026-06-02 | 91c739f | verify, evidence, gate, done, ready, verification |
 | [Frame과 Verify는 구조화 계약이다](./frame-verify-contract.md) | active | high | 2026-10-08 | 93b6e0a | frame, verify, frame-json, success-criteria, contract, verification |
+| [화면과 로그를 함께 보여줄 때는 원본 출처와 관찰 시점을 드러낸다](./screen-log-evidence.md) | active | medium | 2026-12-02 | 4df911a | live-evidence, screen, log, native, analytics, capture |
 | [반복 검증 실패는 baseline cache로 분리한다](./validation-baseline-failure-cache.md) | active | high | 2026-06-02 | d8f8c4c | preflight, validation, baseline, failure, cache, verification |
 | [검증 중 코드 변경은 이전 검증을 무효화한다](./verification-invalidation-on-change.md) | active | high | 2026-06-02 | 61ccbc9 | verify, invalidation, code-change, freshness, gate, 검증 |
 | [Verify Report와 coverage-aware 증거 검증 흐름](./verify-report-workflow.md) | deprecated | high | 2026-06-18 | 694e155 | verify-report, verification, evidence, coverage, capture, crop |
@@ -297,6 +298,7 @@ graph TD
   doc_tui_rendering_sanitization["TUI 렌더링 경계에서는 문자열을 신뢰하지 않는다"]
   doc_evidence_first_verification_gate["완료 선언은 증거 뒤에만 온다"]
   doc_frame_verify_contract["Frame과 Verify는 구조화 계약이다"]
+  doc_screen_log_evidence["화면과 로그를 함께 보여줄 때는 원본 출처와 관찰 시점을 드러낸다"]
   doc_validation_baseline_failure_cache["반복 검증 실패는 baseline cache로 분리한다"]
   doc_verification_invalidation_on_change["검증 중 코드 변경은 이전 검증을 무효화한다"]
   doc_verify_report_workflow["Verify Report와 coverage-aware 증거 검증 흐름"]
@@ -549,6 +551,10 @@ graph TD
   doc_frame_verify_contract --> doc_frame_plan_synthesis_continuity
   doc_frame_verify_contract --> doc_verification_invalidation_on_change
   doc_frame_verify_contract --> doc_verify_risk_lens_overlay
+  doc_screen_log_evidence --> doc_artifact_archive_reopenability
+  doc_screen_log_evidence --> doc_atomic_evidence_workflow
+  doc_screen_log_evidence --> doc_evidence_first_verification_gate
+  doc_screen_log_evidence --> doc_live_artifact_preview_pattern
   doc_validation_baseline_failure_cache --> doc_deterministic_fallbacks_preserve_workflow
   doc_validation_baseline_failure_cache --> doc_evidence_first_verification_gate
   doc_validation_baseline_failure_cache --> doc_root_cause_before_fix
@@ -808,7 +814,7 @@ graph TD
 
 ## Review Metadata Summary
 
-- Documents: 117
-- Links: 444
+- Documents: 118
+- Links: 448
 - Generated at: deterministic README build (timestamp intentionally omitted)
 <!-- PILEE_KNOWLEDGE_GRAPH_END -->

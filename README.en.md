@@ -229,6 +229,7 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 | extension | `extensions/idle-screensaver` | [Ambient Status Surfaces](./docs/knowledge/ambient-status-surfaces.md)<br>[Theme Information Hierarchy](./docs/knowledge/theme-information-hierarchy.md) |
 | extension | `extensions/interactive-shell` | [Interactive Shell Overlay Tool](./docs/knowledge/interactive-shell-overlay-tool.md) |
 | extension | `extensions/learning-companion` | [Learning Note Companion Artifact](./docs/knowledge/learning-note-companion-artifact.md)<br>[Study Hard Public Engine Private Publisher](./docs/knowledge/study-hard-public-engine-private-publisher.md) |
+| extension | `extensions/live-evidence` | [Screen Log Evidence](./docs/knowledge/screen-log-evidence.md) |
 | extension | `extensions/mcp-bridge` | [Artifact Archive Reopenability](./docs/knowledge/artifact-archive-reopenability.md)<br>[Deterministic Fallbacks Preserve Workflow](./docs/knowledge/deterministic-fallbacks-preserve-workflow.md)<br>[MCP Digest First Artifacts](./docs/knowledge/mcp-digest-first-artifacts.md)<br>[MCP Runtime Self Healing](./docs/knowledge/mcp-runtime-self-healing.md)<br>[MCP Stderr Isolation](./docs/knowledge/mcp-stderr-isolation.md)<br>[Terminal Host Integration](./docs/knowledge/terminal-host-integration.md)<br>[Tool Output Noise Management](./docs/knowledge/tool-output-noise-management.md) |
 | extension | `extensions/memory-layer` | [Context Loading Minimal Surface](./docs/knowledge/context-loading-minimal-surface.md) |
 | extension | `extensions/notify` | [Terminal Host Integration](./docs/knowledge/terminal-host-integration.md) |
@@ -310,7 +311,7 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 ## Extensions
 
 <!-- PILEE_README_EXTENSIONS_START -->
-65 extensions. Extensions that do not register tools, such as spinner or session-title, add no tool-schema token cost.
+66 extensions. Extensions that do not register tools, such as spinner or session-title, add no tool-schema token cost.
 
 > Generated from `extensions/*` plus inventory metadata in `scripts/knowledge.mjs`; refresh with `node scripts/knowledge.mjs --graph`.
 
@@ -374,6 +375,7 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 | **read-tool-override** | Read tool compact preview and range rendering override |
 | **edit-tool-override** | Edit tool preflight diff preview and side-by-side result rendering override |
 | **interactive-shell** | Runs interactive or long-running shells in overlay, hands-free, or dispatch modes |
+| **live-evidence** | `live_evidence` side-by-side real screen PNG and log preview with provenance-stamped captures |
 | **tasks** | Area-grouped work-map overlay, task CRUD, and `Ctrl+Shift+T`/`Ctrl+Shift+O` |
 | **auto-commit** | Executes commit/push from an explicit JSON plan |
 | **tui-ask** | Terminal overlay question tool for single/multi/text decision gates |

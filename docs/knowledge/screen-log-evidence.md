@@ -18,7 +18,7 @@ applies_to:
 source:
   - user-direction:2026-12-02-screen-and-live-log
 reviewed_at: 2026-12-02
-reviewed_commit: a593b2b
+reviewed_commit: 4df911afd65eab52c1739623929f7ecfdf46b24f
 related:
   - evidence-first-verification-gate
   - live-artifact-preview-pattern
