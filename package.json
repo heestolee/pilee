@@ -87,6 +87,7 @@
     "file-type": "^22.0.1",
     "glimpseui": "^0.8.0",
     "linkedom": "^0.16.11",
+    "marked": "^17.0.6",
     "mermaid": "^11.17.2",
     "node-pty": "^1.1.0",
     "pngjs": "^7.0.0",
