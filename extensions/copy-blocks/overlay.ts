@@ -1,11 +1,12 @@
 import type { Theme } from "@mariozechner/pi-coding-agent";
-import { matchesKey, replaceControlCharacters, stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi,
+import { matchesKey, stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi,
 	type Component, type TuiMouseEvent, type TuiMouseEventResult } from "@mariozechner/pi-tui";
 import { copySelection, parseCopyDocument, type CopyDocument, type CopyResponse } from "./chunks.ts";
 
 type OverlayTui = { requestRender(): void; terminal: { rows: number } };
 const names = { paragraph: "문단", list: "목록 항목", code: "코드", table: "표", quote: "인용", other: "구획" };
-const safe = (text: string) => replaceControlCharacters(stripTerminalSequences(text));
+// Keep display sanitization independent of newer host-only helpers. Copy still uses the raw source.
+const safe = (text: string) => stripTerminalSequences(text).replace(/\t/g, "    ").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 
 /** Full-width overlay: content starts at column zero; selection chrome is on separate rows. */
 export class CopyBlocksOverlay implements Component {
