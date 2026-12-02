@@ -242,6 +242,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 | extension | `extensions/context-loader` | [자동 로드 컨텍스트는 최소 surface만 가진다](./docs/knowledge/context-loading-minimal-surface.md) |
 | extension | `extensions/continue-clean` | [Clean handoff는 compact와 새 세션 사이의 전환 계약이다](./docs/knowledge/clean-handoff-session-continuation.md) |
 | extension | `extensions/convention-lens` | [Convention Lens는 작업 종료 시 관련 판단만 투영한다](./docs/knowledge/convention-lens-event-driven-projection.md) |
+| extension | `extensions/copy-blocks` | [터미널 연동은 host adapter로 다룬다](./docs/knowledge/terminal-host-integration.md) |
 | extension | `extensions/custom-style` | [Codex fast mode는 출력 verbosity와 priority tier만 줄인다](./docs/knowledge/codex-fast-mode-runtime.md)<br>[Editor affordance는 숨은 컨텍스트가 아니다](./docs/knowledge/editor-affordance-not-context.md)<br>[User-facing 출력은 한국어를 기본으로 한다](./docs/knowledge/korean-first-user-facing-output.md)<br>[터미널 연동은 host adapter로 다룬다](./docs/knowledge/terminal-host-integration.md)<br>[색상은 정보 위계다](./docs/knowledge/theme-information-hierarchy.md) |
 | extension | `extensions/diff-overlay` | [Diff는 실제 integration target을 기준으로 계산한다](./docs/knowledge/diff-base-follows-integration-target.md)<br>[Diff review draft는 PR 코멘트 전 단계다](./docs/knowledge/diff-review-draft-handoff.md)<br>[Meta Review는 전체 diff 설명 뒤에 독립 판단과 precedent를 붙인다](./docs/knowledge/human-pr-review-precedent-harness.md)<br>[색상은 정보 위계다](./docs/knowledge/theme-information-hierarchy.md)<br>[TUI 렌더링 경계에서는 문자열을 신뢰하지 않는다](./docs/knowledge/tui-rendering-sanitization.md) |
 | extension | `extensions/dynamic-agents-md` | [자동 로드 컨텍스트는 최소 surface만 가진다](./docs/knowledge/context-loading-minimal-surface.md)<br>[Skill은 재사용 가능한 절차다](./docs/knowledge/skills-as-portable-procedures.md) |
@@ -337,7 +338,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 ## Extensions
 
 <!-- PILEE_README_EXTENSIONS_START -->
-64개. 도구를 등록하지 않는 익스텐션(spinner, session-title 등)은 토큰 영향 0.
+65개. 도구를 등록하지 않는 익스텐션(spinner, session-title 등)은 토큰 영향 0.
 
 > `extensions/*`와 `scripts/knowledge.mjs`의 inventory metadata에서 생성됩니다. 변경 후 `node scripts/knowledge.mjs --graph`로 갱신합니다.
 
@@ -387,6 +388,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 | **spinner** | 스트리밍 중 애니메이션 |
 | **working-text** | 작업 상태 텍스트 |
 | **queued-messages** | 메시지 큐 시각화 + idle watchdog |
+| **copy-blocks** | `Alt+C` · `/copy-blocks` — 코드 번호 표시와 원문 덩어리 선택 복사 모달 |
 | **diff-overlay** | `/diff [--base <branch>]` TUI — 실제 PR base 자동 인식, 커밋 모드, 파일 트리, 구문 하이라이팅 |
 | **timestamp** | `/timestamp` TUI — 대화 타임라인 |
 | **archive-to-html** | Verify/Web Search HTML 아카이브 + `/archive` Artifact Browser(`/show-report` alias) + companion WebView 재사용 |

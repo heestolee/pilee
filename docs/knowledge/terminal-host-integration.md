@@ -14,6 +14,7 @@ applies_to:
   - extensions/fork-panel
   - extensions/notify
   - extensions/custom-style
+  - extensions/copy-blocks
   - extensions/mcp-bridge
   - extensions/archive-to-html
   - extensions/utils/glimpse
@@ -27,8 +28,8 @@ source:
   - user-direction:2026-05-12-workspace-save-restore
   - user-direction:2026-05-11-glimpse-zoom-shortcuts
   - user-direction:2026-07-17-tft-visual-native-snapshot
-reviewed_at: 2026-11-19
-reviewed_commit: ca8964f2c2ad4455e0abd68b7a192d47cac26aed
+reviewed_at: 2026-12-02
+reviewed_commit: 016d23b4b903a4552ab81733b27e738ed3098666
 related:
   - fork-panel-spatial-continuity
   - mcp-stderr-isolation
@@ -57,6 +58,14 @@ WebView의 native edit menu가 `Cmd+C`를 항상 페이지 selection에 전달�
 macOS WebView는 기능 실패가 아닌 Text Services/InputMethodKit stderr noise를 터미널에 흘릴 수 있습니다. 예를 들어 Caps Lock LED/IMK runloop wakeup 계열 로그는 사용자가 검토할 report/error가 아니므로 Glimpse host adapter에서 allowlisted noise만 필터링합니다. 단, actionable native host stderr는 계속 stderr로 전달해야 합니다.
 
 WebView에 렌더된 HTML+SVG 혼합 visual을 PNG로 저장할 때 `foreignObject → canvas.toDataURL()`이 모든 host에서 동작한다고 가정하지 않습니다. WKWebView는 이 canvas를 taint해 export를 막을 수 있으므로 macOS Glimpse adapter는 Node→host `snapshot` command를 `WKWebView.takeSnapshot`으로 처리합니다. 가로·세로로 viewport보다 큰 visual은 snapshot rect만 키우지 말고 숨은 WebView 자체를 전체 visual 크기로 먼저 resize해야 빈 영역 없이 캡처됩니다. native snapshot이 없는 host에서는 browser capture fallback을 사용하며, 어느 경우에도 PNG가 canonical visual spec을 대체하지 않습니다.
+
+## Source-based Copy Rule
+
+터미널의 화면 선택은 왼쪽 여백과 자동 줄바꿈까지 복사할 수 있습니다. 실행할 명령이나 긴 주소의 정확성이 필요한 복사는 화면 행이 아니라 응답 원문을 기준으로 해야 합니다. 원문을 문단·목록 항목·코드·표로 나눠 덩어리 단위로 선택하고, 표시 번호와 복사 대상은 같은 파싱 결과에서 만듭니다. 코드 블록은 fence를 제외하되 내부 공백과 줄바꿈을 보존합니다.
+
+번호·선택 배경·화면용 제어문자 정리는 렌더링 전용입니다. 세션과 모델 문맥에 표시용 문자열을 저장하지 않으며, 화면의 들여쓰기나 너비도 복사 내용에 영향을 주지 않습니다. Pi가 한 메시지의 text 구간을 각각 렌더하면 모달도 같은 경계를 유지합니다. 클릭을 제공하더라도 terminal mode와 무관한 키보드 경로를 함께 둡니다.
+
+호스트가 공식 표시 변환 API를 제공하면 내부 prototype 패치보다 그 API를 사용합니다. 해당 API가 없는 이전 호스트에서는 표시 번호만 생략하고 원문 복사는 유지합니다. 실제 소비 경로 검증은 독립 PTY에서 명령 → 선택 → native clipboard까지 닫고, 사용 중인 창/패널을 테스트 fixture로 사용하지 않습니다.
 
 ## Local Metadata Rule
 

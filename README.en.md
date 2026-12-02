@@ -214,6 +214,7 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 | extension | `extensions/context-loader` | [Context Loading Minimal Surface](./docs/knowledge/context-loading-minimal-surface.md) |
 | extension | `extensions/continue-clean` | [Clean Handoff Session Continuation](./docs/knowledge/clean-handoff-session-continuation.md) |
 | extension | `extensions/convention-lens` | [Convention Lens Event Driven Projection](./docs/knowledge/convention-lens-event-driven-projection.md) |
+| extension | `extensions/copy-blocks` | [Terminal Host Integration](./docs/knowledge/terminal-host-integration.md) |
 | extension | `extensions/custom-style` | [Codex fast mode only reduces output verbosity and priority tier](./docs/knowledge/codex-fast-mode-runtime.md)<br>[Editor Affordance Not Context](./docs/knowledge/editor-affordance-not-context.md)<br>[Korean First User Facing Output](./docs/knowledge/korean-first-user-facing-output.md)<br>[Terminal Host Integration](./docs/knowledge/terminal-host-integration.md)<br>[Theme Information Hierarchy](./docs/knowledge/theme-information-hierarchy.md) |
 | extension | `extensions/diff-overlay` | [Diff Base Follows Integration Target](./docs/knowledge/diff-base-follows-integration-target.md)<br>[Diff Review Draft Handoff](./docs/knowledge/diff-review-draft-handoff.md)<br>[Human PR Review Precedent Harness](./docs/knowledge/human-pr-review-precedent-harness.md)<br>[Theme Information Hierarchy](./docs/knowledge/theme-information-hierarchy.md)<br>[TUI Rendering Sanitization](./docs/knowledge/tui-rendering-sanitization.md) |
 | extension | `extensions/dynamic-agents-md` | [Context Loading Minimal Surface](./docs/knowledge/context-loading-minimal-surface.md)<br>[Skills As Portable Procedures](./docs/knowledge/skills-as-portable-procedures.md) |
@@ -309,7 +310,7 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 ## Extensions
 
 <!-- PILEE_README_EXTENSIONS_START -->
-64 extensions. Extensions that do not register tools, such as spinner or session-title, add no tool-schema token cost.
+65 extensions. Extensions that do not register tools, such as spinner or session-title, add no tool-schema token cost.
 
 > Generated from `extensions/*` plus inventory metadata in `scripts/knowledge.mjs`; refresh with `node scripts/knowledge.mjs --graph`.
 
@@ -359,6 +360,7 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 | **spinner** | Streaming animation |
 | **working-text** | Current work status text |
 | **queued-messages** | Queue visualization and idle watchdog |
+| **copy-blocks** | `Alt+C` · `/copy-blocks` — display-only code numbers and source-based chunk copy overlay |
 | **diff-overlay** | `/diff [--base <branch>]` TUI with automatic PR-base resolution, commit mode, file tree, and syntax highlight |
 | **timestamp** | `/timestamp` conversation timeline |
 | **archive-to-html** | Verify/Web Search HTML archive and `/archive` Artifact Browser (`/show-report` alias) using the shared companion WebView |
