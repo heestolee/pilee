@@ -143,7 +143,7 @@ node scripts/knowledge.mjs --confirm verify-report-workflow
 | [MCP runtime은 장시간 세션에서 self-healing해야 한다](./mcp-runtime-self-healing.md) | active | high | 2026-07-02 | eda675a | mcp, runtime, self-healing, reconnect, retry |
 | [MCP stderr는 TUI 출력이 아니다](./mcp-stderr-isolation.md) | active | high | 2026-06-02 | fad9c36 | mcp, stderr, stdio, terminal, tui, noise |
 | [Runtime fan-out은 healthcheck 뒤의 실행 계약이다](./runtime-fanout-diagnosis.md) | active | high | 2026-06-02 | 91c739f | runtime, fanout, healthcheck, deployment, triage, root-cause |
-| [터미널 연동은 host adapter로 다룬다](./terminal-host-integration.md) | active | high | 2026-12-02 | 016d23b | terminal, ghostty, applescript, notify, host, integration |
+| [터미널 연동은 host adapter로 다룬다](./terminal-host-integration.md) | active | high | 2026-12-02 | 528630c | terminal, ghostty, applescript, notify, host, integration |
 | [터미널 workspace 복원은 snapshot과 host adapter를 분리한다](./terminal-workspace-restore.md) | active | high | 2026-11-19 | 3e3b6c9 | workspace, terminal, ghostty, snapshot, restore, session |
 
 ### ui
