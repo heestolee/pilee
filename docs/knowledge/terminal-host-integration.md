@@ -29,7 +29,7 @@ source:
   - user-direction:2026-05-11-glimpse-zoom-shortcuts
   - user-direction:2026-07-17-tft-visual-native-snapshot
 reviewed_at: 2026-12-02
-reviewed_commit: 016d23b4b903a4552ab81733b27e738ed3098666
+reviewed_commit: 528630c8ce48e91e4b335bf98078b57348234205
 related:
   - fork-panel-spatial-continuity
   - mcp-stderr-isolation
