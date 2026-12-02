@@ -1,4 +1,4 @@
-import { Lexer, type Token, type Tokens } from "marked";
+import { Lexer, type Token } from "marked";
 
 export interface CopyChunk {
 	kind: "paragraph" | "list" | "code" | "table" | "quote" | "other";
@@ -24,7 +24,7 @@ export function parseCopyDocument(source: string): CopyDocument {
 	const chunks: CopyChunk[] = [];
 	let codeNumber = 0;
 	const push = (kind: CopyChunk["kind"], text: string, number?: number) => {
-		if (text.trim()) chunks.push({ kind, text: withoutFinalNewlines(text), ...(number ? { codeNumber: number } : {}) });
+		if (kind === "code" || text.trim()) chunks.push({ kind, text: kind === "code" ? text : withoutFinalNewlines(text), ...(number ? { codeNumber: number } : {}) });
 	};
 	const visit = (tokens: Token[], itemPrefix = ""): string => {
 		let first = true;
@@ -59,8 +59,9 @@ export function parseCopyDocument(source: string): CopyDocument {
 			return token.raw;
 		}).join("");
 	};
-	const numberedMarkdown = visit(Lexer.lex(source));
-	return { source, chunks, numberedMarkdown };
+	const tokens = Lexer.lex(source);
+	const numberedMarkdown = visit(tokens);
+	return { source, chunks, numberedMarkdown: hasCode(tokens) ? numberedMarkdown : source };
 }
 
 export function copySelection(document: CopyDocument, selected: ReadonlySet<number>, focused: number): string {
@@ -76,9 +77,13 @@ export function collectCopyResponses(entries: readonly unknown[]): CopyResponse[
 	for (const entry of entries) {
 		const e = entry as { type?: string; id?: string; message?: { role?: string; content?: unknown } };
 		if (e.type !== "message" || e.message?.role !== "assistant" || !Array.isArray(e.message.content)) continue;
-		const text = e.message.content.filter((part): part is { type: "text"; text: string } =>
-			part?.type === "text" && typeof part.text === "string").map((part) => part.text).join("\n\n");
-		if (text.trim()) responses.push({ id: e.id ?? String(responses.length), text });
+		// Pi renders each text content block as its own Markdown surface. Keep that boundary
+		// so display numbers and modal numbers match, even with thinking/tools between texts.
+		for (const part of e.message.content) {
+			if (part?.type === "text" && typeof part.text === "string" && part.text.trim()) {
+				responses.push({ id: `${e.id ?? "message"}:${responses.length}`, text: part.text });
+			}
+		}
 	}
 	return responses;
 }

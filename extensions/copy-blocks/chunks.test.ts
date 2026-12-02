@@ -40,6 +40,15 @@ test("unfinished stream fence still exposes the actual code without manufacturin
 	assert.equal(doc.numberedMarkdown, "[1]\n\n```sh\necho partial");
 });
 
+test("empty code, meaningful trailing blank code lines, and multiline content boundaries preserve numbers", () => {
+	const empty = parseCopyDocument("```\n```\n\n~~~\nx\n\n~~~");
+	assert.deepEqual(empty.chunks.map((chunk) => [chunk.codeNumber, chunk.text]), [[1, ""], [2, "x\n"]]);
+	const entries = [{ type: "message", id: "a", message: { role: "assistant", content: [{ type: "text", text: "```\na\n```" }, { type: "text", text: "```\nb\n```" }] } }];
+	const responses = collectCopyResponses(entries);
+	assert.equal(responses.length, 2);
+	assert.ok(responses.every((response) => parseCopyDocument(response.text).chunks[0].codeNumber === 1));
+});
+
 test("branch source excludes thinking, tool output and custom status; restored text stays unchanged", () => {
 	const entries = [
 		{ type: "message", id: "a", message: { role: "assistant", content: [{ type: "thinking", thinking: "비공개" }, { type: "text", text: "답변" }] } },
@@ -48,6 +57,6 @@ test("branch source excludes thinking, tool output and custom status; restored t
 		{ type: "message", message: { role: "assistant", content: [{ type: "toolCall", name: "read" }] } },
 	];
 	const before = JSON.stringify(entries);
-	assert.deepEqual(collectCopyResponses(entries), [{ id: "a", text: "답변" }]);
+	assert.deepEqual(collectCopyResponses(entries), [{ id: "a:0", text: "답변" }]);
 	assert.equal(JSON.stringify(entries), before);
 });
