@@ -18,6 +18,7 @@ import autoCommit, {
 	shouldRemoveStaleIndexLockAfterLsof,
 } from "./index.ts";
 import { isRepoStatusPaused } from "../utils/repo-status-coordination.ts";
+import { generatedCommitArtifactReason } from "../utils/generated-commit-artifacts.ts";
 
 test("extractGitIndexLockPath reads git index.lock errors", () => {
 	const stderr = "fatal: Unable to create '/repo/.git/worktrees/foo/index.lock': File exists.";
@@ -119,16 +120,47 @@ test("logical atom gate keeps i18n generator outputs with consuming code in one 
 	assert.deepEqual(result.blocks, []);
 });
 
-test("logical atom gate keeps locale-only batches as primary without consuming code", () => {
-	const paths = ["de", "en", "es", "fr", "it", "ja"].map(
+test("logical atom gate allows locale-only and i18n source/type batches without a code consumer", () => {
+	const paths = ["de", "en", "es", "fr", "it", "ja", "zh-CN", "zh-TW"].map(
 		(locale) => `frontend/apps/web/public/locales/${locale}/common.json`,
 	);
-	const result = evaluateLogicalAtomGate({
-		commits: [{ message: "chore: locale snapshot 동기화", paths }],
-	});
+	paths.push("frontend/apps/web/i18n/source/21.json", "frontend/apps/web/i18n/generated-types.ts");
+	const result = evaluateLogicalAtomGate({ commits: [{ message: "chore: 번역 생성 묶음 동기화", paths }] },
+		[paths.map((path) => ({ path, additions: 2000, deletions: 0, changedLines: 2000 }))]);
 
+	assert.equal(result.decision, "pass");
+	assert.deepEqual(result.blocks, []);
+});
+
+test("logical atom gate allows large hashed operation files but not ordinary GraphQL sources", () => {
+	const generated = `apollo-router/allowed-operations/product/web/spot.${"a".repeat(64)}.graphql`;
+	for (const path of [generated, "apollo-router/allowed-operations/product/web/spot.graphql", "src/spot.graphql"]) {
+		const result = evaluateLogicalAtomGate({ commits: [{ message: "chore: 쿼리 갱신", paths: [path] }] },
+			[[{ path, additions: 2679, deletions: 0, changedLines: 2679 }]]);
+		assert.equal(result.decision, path === generated ? "pass" : "block", path);
+	}
+});
+
+test("generated size exemptions match only locale data, i18n outputs, and hashed operation documents", () => {
+	for (const path of [
+		"app/locales/en/common.yaml", "app/i18n/source/21.json", "app/i18n/generated-types.ts",
+		`router/allowed-operations/client/spot.${"a".repeat(64)}.graphql`,
+		`router\\allowed-operations\\client\\spot.${"a".repeat(64)}.graphql`,
+	]) assert.ok(generatedCommitArtifactReason(path), path);
+	for (const path of [
+		"app/locales/runtime.ts", "app/i18n/source/parser.ts", "app/i18n/translator.ts",
+		"router/allowed-operations/client/manual.graphql",
+		`router/allowed-operations/client/spot.${"a".repeat(63)}.graphql`,
+		`router/queries/spot.${"a".repeat(64)}.graphql`,
+	]) assert.equal(generatedCommitArtifactReason(path), undefined, path);
+});
+
+test("generated artifacts do not hide a large consuming code change", () => {
+	const paths = ["frontend/apps/web/i18n/source/21.json", "frontend/apps/web/domain/travel/Checkout.tsx"];
+	const result = evaluateLogicalAtomGate({ commits: [{ message: "feat: 결제 변경", paths }] },
+		[paths.map((path) => ({ path, additions: 2000, deletions: 0, changedLines: 2000 }))]);
 	assert.equal(result.decision, "block");
-	assert.match(result.blocks.join("\n"), /6 primary paths/u);
+	assert.match(result.blocks.join("\n"), /Checkout.tsx/u);
 });
 
 test("logical atom gate keeps locale source modules as primary paths", () => {

@@ -5,6 +5,7 @@ import { StringEnum } from "@mariozechner/pi-ai";
 import { Type, type Static } from "typebox";
 import { buildCommitReadinessDiagnostic, formatCommitReadinessDiagnostic, pathsFromGitStatus } from "../utils/commit-readiness.ts";
 import { withRepoStatusPaused } from "../utils/repo-status-coordination.ts";
+import { generatedCommitArtifactReason } from "../utils/generated-commit-artifacts.ts";
 
 export interface CommitRecord {
 	changeTrigger?: string;
@@ -427,14 +428,6 @@ export interface LogicalAtomGateResult {
 	blocks: string[];
 }
 
-function i18nCompanionReason(path: string): string | undefined {
-	const normalized = normalizeGitPath(path);
-	const fileName = normalized.split("/").at(-1) ?? normalized;
-	if (/(^|\/)(?:public\/)?locales\/[^/]+\/[^/]+\.(?:json|ya?ml)$/u.test(normalized)) return "i18n-locale";
-	if (/^generated-types\.[cm]?[tj]sx?$/u.test(fileName) && /(^|\/)(?:i18n|l10n|localization)(\/|$)/u.test(normalized)) return "generated";
-	return undefined;
-}
-
 function companionReason(path: string): string | undefined {
 	const normalized = normalizeGitPath(path);
 	const fileName = normalized.split("/").at(-1) ?? normalized;
@@ -451,9 +444,8 @@ function companionReason(path: string): string | undefined {
 
 function classifyLogicalAtomPaths(paths: string[]): LogicalAtomPathClassification[] {
 	const normalizedPaths = paths.map(normalizeGitPath);
-	const hasNonI18nPrimaryChange = normalizedPaths.some((path) => !companionReason(path) && !i18nCompanionReason(path));
 	return normalizedPaths.map((path) => {
-		const reason = companionReason(path) ?? (hasNonI18nPrimaryChange ? i18nCompanionReason(path) : undefined);
+		const reason = generatedCommitArtifactReason(path) ?? companionReason(path);
 		return reason ? { path, role: "companion", reason } : { path, role: "primary" };
 	});
 }
