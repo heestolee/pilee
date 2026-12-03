@@ -5,11 +5,11 @@ import { resolve, join } from "node:path";
 import { Type } from "typebox";
 import { openCompanionUrl } from "../utils/companion-window.ts";
 import { captureGlimpseHtmlPng, type GlimpseWindow } from "../utils/glimpse.ts";
-import { buildEvidencePage, startEvidenceViewer } from "./viewer.ts";
+import { buildEvidencePage, startEvidenceViewer, type EvidenceHeader } from "./viewer.ts";
 
 export default function liveEvidenceExtension(pi: ExtensionAPI) {
   type Run = {
-    id: string; owner: string; cwd: string; title: string;
+    id: string; owner: string; cwd: string; header: EvidenceHeader;
     viewer: Awaited<ReturnType<typeof startEvidenceViewer>>;
     window?: GlimpseWindow;
   };
@@ -38,7 +38,10 @@ export default function liveEvidenceExtension(pi: ExtensionAPI) {
       runId: Type.Optional(Type.String()),
       imagePath: Type.Optional(Type.String({ description: "provider가 갱신하는 실제 PNG 파일. start에 필수." })),
       logPath: Type.Optional(Type.String({ description: "실제 프로세스에서 선별한 로그 파일. start에 필수. 원본 타임스탬프와 필터 범위를 유지한다." })),
-      title: Type.Optional(Type.String()),
+      title: Type.Optional(Type.String({ description: "터미널 창 제목줄" })),
+      heading: Type.Optional(Type.String({ description: "터미널 첫 줄(굵게). 예: 앱 · 기기 · 번들 ID" })),
+      source: Type.Optional(Type.String({ description: "원본: 줄. 실제 로그 수집 명령과 조건" })),
+      filter: Type.Optional(Type.String({ description: "표시: 줄. 원본에서 골라 보여주는 기준" })),
     }),
     async execute(_id, params, signal, _onUpdate, ctx) {
       signal?.throwIfAborted();
@@ -47,12 +50,12 @@ export default function liveEvidenceExtension(pi: ExtensionAPI) {
       if (params.action === "start") {
         if (!params.imagePath || !params.logPath) throw new Error("start에는 imagePath와 logPath가 필요합니다.");
         for (const run of runs.values()) if (run.owner === owner) await stop(run);
-        const title = params.title || "실제 화면 · 로그 함께 보기";
-        const viewer = await startEvidenceViewer(resolve(ctx.cwd, params.imagePath), resolve(ctx.cwd, params.logPath), title);
-        const run: Run = { id: randomUUID(), owner, cwd: ctx.cwd, title, viewer };
+        const header: EvidenceHeader = { title: params.title || "실제 화면 · 로그", heading: params.heading, source: params.source, filter: params.filter };
+        const viewer = await startEvidenceViewer(resolve(ctx.cwd, params.imagePath), resolve(ctx.cwd, params.logPath), header);
+        const run: Run = { id: randomUUID(), owner, cwd: ctx.cwd, header, viewer };
         runs.set(run.id, run);
         try {
-          const opened = ctx.hasUI ? await openCompanionUrl(pi, ctx, viewer.url, title, { key: `live-evidence:${run.id}`, openLinks: false }) : undefined;
+          const opened = ctx.hasUI ? await openCompanionUrl(pi, ctx, viewer.url, header.title, { key: `live-evidence:${run.id}`, openLinks: false, width: 1460, height: 960 }) : undefined;
           run.window = opened?.window;
           run.window?.on("closed", () => { void stop(run).catch(() => {}); });
           signal?.throwIfAborted();
@@ -67,16 +70,16 @@ export default function liveEvidenceExtension(pi: ExtensionAPI) {
       }
       // 두 원본을 한 번 읽은 뒤 고정한다. HTML/PNG/로그/manifest가 서로 다른 polling 회차를 사용하지 않는다.
       const frame = await run.viewer.read();
-      const html = buildEvidencePage(run.title, frame);
-      const png = await captureGlimpseHtmlPng(html, { title: `${run.title} · 고정 캡처` });
+      const html = buildEvidencePage(run.header, frame, "capture");
+      const png = await captureGlimpseHtmlPng(html, { title: `${run.header.title} · 고정 캡처` });
       signal?.throwIfAborted();
       const out = join(run.cwd, ".context", "live-evidence", run.id, randomUUID());
       await mkdir(out, { recursive: true, mode: 0o700 });
       const { dataUrl: imageDataUrl, ...image } = frame.image;
-      const { text, ...log } = frame.log;
+      const { text, lines: _lines, ...log } = frame.log;
       const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
       const manifest = {
-        version: 1, runId: run.id, title: run.title, observedAt: frame.observedAt,
+        version: 1, runId: run.id, header: run.header, observedAt: frame.observedAt,
         capturedAt: new Date().toISOString(),
         image: { ...image, sha256: imageDataUrl ? hash(Buffer.from(imageDataUrl.split(",")[1], "base64")) : undefined },
         log: { ...log, mode: "redacted-tail", maxBytes: 65536, maxLines: 200, displayedSha256: hash(text), includesExistingHistory: true },
