@@ -86,6 +86,45 @@ async function approve(h: ReturnType<typeof harness>, label?: string, command = 
 	await h.hooks.tool_result({ toolName: "tui_ask", toolCallId, input, ...result }, h.ctx);
 }
 
+test("생성된 번역 묶음은 직접 git commit과 auto_commit 모두 크기로 막지 않는다", async (t) => {
+	const repo = await fixture(t, { merge: false, files: 1 });
+	const paths = ["de", "en", "es", "fr", "it", "ja", "zh-CN", "zh-TW"].map(
+		(locale) => `frontend/apps/web/public/locales/${locale}/common.json`,
+	);
+	paths.push("frontend/apps/web/i18n/source/21.json", "frontend/apps/web/i18n/generated-types.ts");
+	for (const path of paths) {
+		await mkdir(dirname(join(repo.cwd, path)), { recursive: true });
+		await writeFile(join(repo.cwd, path), "generated\n".repeat(200));
+	}
+	git(repo.cwd, "add", ".");
+	const h = harness(repo.cwd); await start(h);
+	assert.equal(await commitCheck(h), undefined);
+	assert.equal(await h.hooks.tool_call({ toolName: "auto_commit", toolCallId: "auto-generated", input: {
+		action: "apply", plan: { pushPolicy: "commit-only", commits: [{ message: "chore: 번역 갱신", paths }] },
+	} }, h.ctx), undefined);
+	// 생성물과 섞여도 수작업 코드의 크기는 계속 검사한다.
+	await writeFile(join(repo.cwd, "manual.ts"), "manual\n".repeat(1000)); git(repo.cwd, "add", "manual.ts");
+	assert.equal((await commitCheck(h))?.block, true);
+});
+
+test("큰 Router 허용 목록의 신규·중간 버전 교체는 직접 커밋할 수 있다", async (t) => {
+	const repo = await fixture(t, { merge: false, files: 1 });
+	const dir = "apollo-router/allowed-operations/product/web";
+	const oldPath = `${dir}/spot.${"a".repeat(64)}.graphql`;
+	const newPath = `${dir}/spot.${"b".repeat(64)}.graphql`;
+	await mkdir(join(repo.cwd, dir), { recursive: true });
+	await writeFile(join(repo.cwd, oldPath), "generated\n".repeat(2679)); git(repo.cwd, "add", oldPath);
+	const h = harness(repo.cwd); await start(h);
+	assert.equal(await commitCheck(h), undefined);
+	git(repo.cwd, "commit", "-m", "intermediate operation");
+	git(repo.cwd, "mv", oldPath, newPath);
+	await writeFile(join(repo.cwd, newPath), "generated\n".repeat(2700)); git(repo.cwd, "add", newPath);
+	assert.equal(await commitCheck(h), undefined);
+	// 디렉터리 이름만 같은 수작업 쿼리는 예외가 아니다.
+	await writeFile(join(repo.cwd, dir, "manual.graphql"), "manual\n".repeat(1000)); git(repo.cwd, "add", ".");
+	assert.equal((await commitCheck(h))?.block, true);
+});
+
 test("큰 upstream의 정상 병합은 신규 대규모 커밋으로 막지 않고 parents를 보존한다", async (t) => {
 	// given
 	const repo = await fixture(t); const h = harness(repo.cwd); await start(h);

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import { generatedCommitArtifactReason } from "../utils/generated-commit-artifacts.ts";
 
 export interface StagedDiffSummary {
 	files: string[];
@@ -68,20 +69,29 @@ export async function stagedDiffSummary(pi: Pick<ExtensionAPI, "exec">, cwd: str
 	const diffArgs = merge ? [baseline, tree] : ["--cached"];
 	const files = (await checked(["diff", "--no-ext-diff", "--no-textconv", "--no-renames", ...diffArgs, "--name-only", "-z", "--"])).split("\0").filter(Boolean);
 	const numstat = await checked(["diff", "--no-ext-diff", "--no-textconv", "--no-renames", ...diffArgs, "--numstat", "-z", "--"]);
+	const reviewFiles = files.filter((path) => !generatedCommitArtifactReason(path));
 	let added = 0, deleted = 0, binaryFiles = 0;
+	let reviewAdded = 0, reviewDeleted = 0;
 	for (const line of numstat.split("\0").filter(Boolean)) {
-		const [a, d] = line.split("\t");
+		const [a, d, ...pathParts] = line.split("\t");
 		if (a === "-" || d === "-") binaryFiles++;
-		else { added += Number(a) || 0; deleted += Number(d) || 0; }
+		else {
+			added += Number(a) || 0;
+			deleted += Number(d) || 0;
+			if (!generatedCommitArtifactReason(pathParts.join("\t"))) {
+				reviewAdded += Number(a) || 0;
+				reviewDeleted += Number(d) || 0;
+			}
+		}
 	}
-	const areas = [...new Set(files.map((path) => {
+	const areas = [...new Set(reviewFiles.map((path) => {
 		const parts = path.split("/");
 		return ["extensions", "skills", "docs"].includes(parts[0]) ? parts.slice(0, 2).join("/") : parts[0];
 	}))].sort();
-	const large = files.length > 8 || added + deleted > 700 || (areas.length > 3 && files.length > 4) || (merge && binaryFiles > 0);
+	const large = reviewFiles.length > 8 || reviewAdded + reviewDeleted > 700 || (areas.length > 3 && reviewFiles.length > 4) || (merge && binaryFiles > 0);
 	return {
 		files, fileCount: files.length, added, deleted, areas, binaryFiles, large, merge,
-		reason: `${merge ? "merge resolution/additional" : "staged"} diff is ${large ? "large" : "small"}: ${files.length} files, +${added}/-${deleted}, ${areas.length} areas`,
+		reason: `${merge ? "merge resolution/additional" : "staged"} diff is ${large ? "large" : "small"}: ${reviewFiles.length} review files, +${reviewAdded}/-${reviewDeleted}, ${areas.length} areas; ${files.length - reviewFiles.length} generated artifacts excluded from size accounting`,
 		identity: createHash("sha256").update(JSON.stringify([root, gitDir, branch, head, tree, mergeHead])).digest("hex"),
 	};
 }
