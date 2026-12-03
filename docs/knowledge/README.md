@@ -165,7 +165,7 @@ node scripts/knowledge.mjs --confirm verify-report-workflow
 |---|---|---:|---:|---:|---|
 | [완료 선언은 증거 뒤에만 온다](./evidence-first-verification-gate.md) | active | high | 2026-06-02 | 91c739f | verify, evidence, gate, done, ready, verification |
 | [Frame과 Verify는 구조화 계약이다](./frame-verify-contract.md) | active | high | 2026-10-08 | 93b6e0a | frame, verify, frame-json, success-criteria, contract, verification |
-| [화면과 로그를 함께 보여줄 때는 원본 출처와 관찰 시점을 드러낸다](./screen-log-evidence.md) | active | medium | 2026-12-02 | 4df911a | live-evidence, screen, log, native, analytics, capture |
+| [화면과 로그를 함께 보여줄 때는 원본 출처와 관찰 시점을 드러낸다](./screen-log-evidence.md) | active | medium | 2026-12-03 | 38a53b2 | live-evidence, screen, log, gif, recording, native |
 | [반복 검증 실패는 baseline cache로 분리한다](./validation-baseline-failure-cache.md) | active | high | 2026-06-02 | d8f8c4c | preflight, validation, baseline, failure, cache, verification |
 | [검증 중 코드 변경은 이전 검증을 무효화한다](./verification-invalidation-on-change.md) | active | high | 2026-06-02 | 61ccbc9 | verify, invalidation, code-change, freshness, gate, 검증 |
 | [Verify Report와 coverage-aware 증거 검증 흐름](./verify-report-workflow.md) | deprecated | high | 2026-06-18 | 694e155 | verify-report, verification, evidence, coverage, capture, crop |
@@ -186,7 +186,7 @@ node scripts/knowledge.mjs --confirm verify-report-workflow
 | [AskUserQuestion은 의사결정 게이트다](./ask-user-question-decision-gates.md) | active | high | 2026-10-07 | 1dc578d | ask-user-question, tft, decision-gate, question, non-delegable, 질문 |
 | [AskUserQuestion 옵션은 행동 분기를 표현한다](./ask-user-question-option-design.md) | active | high | 2026-10-07 | 1dc578d | ask-user-question, option, wording, ceremony, tft, 질문 |
 | [Atomic evidence workflow는 작은 claim을 증거로 닫는다](./atomic-evidence-workflow.md) | active | high | 2026-06-02 | ce5e875 | atomic, evidence, claim, slice, verification, frame |
-| [Auto-commit은 명시 계획만 실행한다](./auto-commit-explicit-plan-gate.md) | active | high | 2026-10-24 | bb2966d | auto-commit, git, commit, plan, safety, i18n |
+| [Auto-commit은 명시 계획만 실행한다](./auto-commit-explicit-plan-gate.md) | active | high | 2026-12-03 | 4ba19cd | auto-commit, git, commit, plan, safety, i18n |
 | [Backlog는 원 세션 출처를 보존한다](./backlog-source-session-provenance.md) | active | high | 2026-06-02 | cc0bd98 | backlog, tasks, provenance, source-session, session, 맥락 |
 | [Bash tool override는 명령 의도와 출력 노이즈를 분리한다](./bash-tool-title-output-override.md) | active | high | 2026-06-24 | fae9aa3 | bash, tool, override, ui, output, title |
 | [변경 통합은 작은 단위와 검증을 요구한다](./change-integration-discipline.md) | active | high | 2026-09-08 | ff01ad9 | git, incremental, code-review, commit, revert, rollback |

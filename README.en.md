@@ -375,7 +375,7 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 | **read-tool-override** | Read tool compact preview and range rendering override |
 | **edit-tool-override** | Edit tool preflight diff preview and side-by-side result rendering override |
 | **interactive-shell** | Runs interactive or long-running shells in overlay, hands-free, or dispatch modes |
-| **live-evidence** | `live_evidence` side-by-side real screen PNG and log preview with provenance-stamped captures |
+| **live-evidence** | `live_evidence` side-by-side real screen PNG and terminal-style log preview with captures and GIF/MP4 recording (iOS Firebase producer included) |
 | **tasks** | Area-grouped work-map overlay, task CRUD, and `Ctrl+Shift+T`/`Ctrl+Shift+O` |
 | **auto-commit** | Executes commit/push from an explicit JSON plan |
 | **tui-ask** | Terminal overlay question tool for single/multi/text decision gates |

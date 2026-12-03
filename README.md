@@ -403,7 +403,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 | **read-tool-override** | Read tool 출력 preview/range 렌더링 override |
 | **edit-tool-override** | Edit tool 사전 diff preview와 side-by-side 결과 렌더링 override |
 | **interactive-shell** | 인터랙티브/장시간 셸을 overlay·hands-free·dispatch 모드로 실행 |
-| **live-evidence** | `live_evidence` — 실제 화면 PNG와 로그를 나란히 보고 출처·관찰 시각과 함께 고정 보존 |
+| **live-evidence** | `live_evidence` — 실제 화면 PNG와 터미널형 로그를 나란히 보고 캡처·GIF/MP4 녹화 (iOS Firebase producer 포함) |
 | **tasks** | 영역별 work-map overlay + 태스크 CRUD + `Ctrl+Shift+T`/`Ctrl+Shift+O` |
 | **auto-commit** | 명시 JSON plan 기반 commit/push 실행 도구 |
 | **tui-ask** | 터미널 overlay 질문 도구 — single/multi/text decision gate |
