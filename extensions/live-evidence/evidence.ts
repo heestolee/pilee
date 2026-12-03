@@ -11,10 +11,43 @@ export interface SourceInfo {
   error?: string;
 }
 
+export type LogTone = "normal" | "highlight" | "muted" | "error";
+
+// provider가 쓰는 표시 줄. JSON 줄({time,label,text,tone})이 아니면 text만 있는 일반 줄로 본다.
+export interface LogLine {
+  time?: string;
+  label?: string;
+  text: string;
+  tone?: LogTone;
+}
+
 export interface EvidenceFrame {
   observedAt: string;
   image: SourceInfo & { dataUrl?: string };
-  log: SourceInfo & { text: string; truncated: boolean; pendingLine: boolean; redacted: boolean };
+  log: SourceInfo & { text: string; lines: LogLine[]; truncated: boolean; pendingLine: boolean; redacted: boolean };
+}
+
+const TONES = new Set(["normal", "highlight", "muted", "error"]);
+
+function parseLine(line: string): LogLine {
+  if (line.startsWith("{")) {
+    try {
+      const value = JSON.parse(line);
+      if (value && typeof value.text === "string") {
+        return {
+          time: typeof value.time === "string" ? value.time : undefined,
+          label: typeof value.label === "string" ? value.label : undefined,
+          text: value.text,
+          tone: TONES.has(value.tone) ? value.tone : undefined,
+        };
+      }
+    } catch {}
+  }
+  return { text: line };
+}
+
+export function formatLogLine(line: LogLine): string {
+  return [line.time, line.label, line.text].filter(Boolean).join("  ");
 }
 
 // 원본 파일은 그대로 두고, 알려진 자격증명 형태만 표시·보존 전에 마스킹한다.
@@ -56,7 +89,7 @@ export async function readEvidence(imagePath: string, logPath: string): Promise<
   const frame: EvidenceFrame = {
     observedAt: new Date().toISOString(),
     image: { path: imagePath },
-    log: { path: logPath, text: "", truncated: false, pendingLine: false, redacted: false },
+    log: { path: logPath, text: "", lines: [], truncated: false, pendingLine: false, redacted: false },
   };
   await Promise.all([
     (async () => {
@@ -80,13 +113,22 @@ export async function readEvidence(imagePath: string, logPath: string): Promise<
         const lastNewline = text.lastIndexOf("\n");
         const pendingLine = text.length > 0 && lastNewline !== text.length - 1;
         const complete = lastNewline < 0 ? "" : text.slice(0, lastNewline);
-        const redacted = redactLog(complete);
-        const lines = redacted.split("\n");
+        const all = complete ? complete.split("\n") : [];
+        let redacted = false;
+        // JSON을 먼저 풀고 필드별로 가린다. 줄 전체를 가리면 JSON이 깨져 원문이 그대로 보일 수 있다.
+        const mask = (value: string | undefined) => {
+          if (value === undefined) return undefined;
+          const masked = redactLog(value);
+          if (masked !== value) redacted = true;
+          return masked;
+        };
+        const lines = all.slice(-200).map(parseLine).map((line) => ({ ...line, time: mask(line.time), label: mask(line.label), text: mask(line.text)! }));
         frame.log = {
           path: logPath, modifiedAt: source.modifiedAt, bytes: source.bytes,
-          text: lines.slice(-200).join("\n"),
-          truncated: source.offset > 0 || lines.length > 200,
-          pendingLine, redacted: complete !== redacted,
+          text: lines.map(formatLogLine).join("\n"),
+          lines,
+          truncated: source.offset > 0 || all.length > 200,
+          pendingLine, redacted,
         };
       } catch (error) {
         frame.log.error = error instanceof Error ? error.message : String(error);

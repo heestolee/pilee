@@ -58,6 +58,28 @@ test("쓰는 중인 로그 줄은 숨기고 개행 후에 마스킹하여 공개
   } finally { await rm(f.dir, { recursive: true, force: true }); }
 });
 
+test("JSON 표시 줄은 시각·라벨·강조를 유지하고 필드별로 마스킹한다", async () => {
+  const f = await fixture();
+  try {
+    await writeFile(f.log, [
+      JSON.stringify({ time: "21:19:28", label: "사용자 속성 설정", text: "user_id = 1375987" }),
+      JSON.stringify({ time: "21:19:28", label: "screen_view", text: "→ home", tone: "highlight" }),
+      JSON.stringify({ time: "21:19:29", text: "Authorization: Bearer fake_access_token", tone: "unknown" }),
+      '{"broken json',
+      "plain person@example.test",
+    ].join("\n") + "\n");
+    const frame = await readEvidence(f.image, f.log);
+    assert.deepEqual(frame.log.lines[0], { time: "21:19:28", label: "사용자 속성 설정", text: "user_id = 1375987", tone: undefined });
+    assert.equal(frame.log.lines[1].tone, "highlight");
+    assert.equal(frame.log.lines[2].tone, undefined);
+    assert.ok(!JSON.stringify(frame.log).includes("fake_access_token"));
+    assert.ok(!JSON.stringify(frame.log).includes("person@example.test"));
+    assert.equal(frame.log.lines[3].text, '{"broken json');
+    assert.equal(frame.log.redacted, true);
+    assert.match(frame.log.text.split("\n")[1], /^21:19:28  screen_view  → home$/);
+  } finally { await rm(f.dir, { recursive: true, force: true }); }
+});
+
 test("64KB·200줄 범위와 파일 교체·삭제를 정직하게 드러낸다", async () => {
   const f = await fixture();
   try {
