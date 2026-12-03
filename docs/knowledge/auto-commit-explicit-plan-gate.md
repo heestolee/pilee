@@ -17,8 +17,8 @@ applies_to:
 source:
   - public
   - user-direction:2026-09-08-i18n-commit-atomicity
-reviewed_at: 2026-10-24
-reviewed_commit: bb2966dc6176d5d73b7a8528e756543caad2fe65
+reviewed_at: 2026-12-03
+reviewed_commit: 4ba19cd16101554ab75fe23dcf4d7025449320d5
 related:
   - change-integration-discipline
   - request-traceability-surgical-changes
@@ -50,7 +50,7 @@ title_en: Auto-commit executes only explicit plans
 - `evidence`는 선택한 판단을 이해시키는 비자명한 근거에만 쓴다. 수정 전 실패→수정 후 통과, schema/invariant 무변경, 설계를 뒷받침하는 수치는 남길 수 있지만 일반 test/lint/typecheck/build 통과, 테스트 개수, 브라우저 치수와 캡처 확인은 CI·PR test plan·verify report에 둔다.
 - `record`는 raw chain-of-thought나 실행 로그가 아니라 diff에서 사라지는 인과관계, 선택 이유·불변조건·트레이드오프와 stable provenance만 보존한다. 확인하지 않은 근거나 존재하지 않는 링크를 만들지 않는다.
 - 단순 generated/mechanical entry는 `recordOmissionReason`을 명시해 제목-only를 유지할 수 있다. `quick`은 이 예외를 자주 쓰는 tiny hotfix/copy 전용 경로이며 비자명한 변경을 우회하는 수단이 아니다.
-- `test`, `spec`, `__tests__`, `tests`, `__generated__`, `generated`, `gen`, `schema.gql`, `schema.graphql`, package metadata는 companion path로 분류한다. i18n generator가 만드는 `locales/<locale>/` 아래의 JSON/YAML snapshot과 i18n `generated-types`도 번역 키 소비 코드에 붙는 companion이다. companion은 source/test/generated/schema/package metadata 보조 관계가 닫히는 logical atom에만 붙일 수 있다.
+- `test`, `spec`, `__tests__`, `tests`, `__generated__`, `generated`, `gen`, `schema.gql`, `schema.graphql`, package metadata는 companion path로 분류한다. i18n의 locale JSON/YAML snapshot·`source/*.json`·`generated-types`와 `allowed-operations/<...>/<operation>.<64자리 해시>.graphql`은 공통 생성물 분류를 사용한다. `auto_commit`과 직접 `git commit` 모두 이 파일들의 개수·줄 수를 크기 차단 계산에서 제외한다. 생성물만 있는 동기화도 소비 코드 없이 허용하고, 혼합 커밋의 수작업 코드 크기는 그대로 검사한다. 일반 GraphQL 소스와 i18n 실행 코드는 예외가 아니며, stage 범위·hook·미해결 충돌·병합 검사도 바뀌지 않는다.
 - locale snapshot, generated key/type, 관련 테스트, 번역 키 소비 코드가 하나의 다국어 기능을 완성하면 같은 commit entry로 유지한다. 파일 수를 줄이려고 언어권별로 쪼개거나 생성물과 적용 코드를 분리하지 않는다.
 - push는 plan의 `push`, `pushPolicy`, 또는 quick path 기본값(`push-if-tracking`)으로만 수행한다. 결과는 `committed_and_pushed` / `committed_not_pushed`로 분리해 보고한다.
 - `status`는 현재 branch/head와 안전한 push target/ahead/behind뿐 아니라 dirty diff의 commit readiness, ship readiness caveat, split recommendation을 진단한다.
