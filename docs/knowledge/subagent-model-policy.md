@@ -47,7 +47,7 @@ Opus 5.5를 primary로 통일하는 것과 모든 역할에 같은 effort를 강
 - verifier는 “증거 없는 PASS”의 비용이 크므로 GPT-6 Astra를 `max` effort로 사용합니다. 구현보다 claim inventory, 재현, evidence 판정, skipped check/remaining risk 기록이 핵심 역할입니다.
 - challenger는 제품·구조 맥락의 숨은 가정과 실패 시나리오를 압박하므로 GPT-6 Astra를 `max` effort로 사용합니다. 두 Astra 역할 모두 `6.1 Sol → Opus 5.5` 순서로 fallback해 다른 계열 검증을 우선하되 provider 장애로 workflow 전체가 막히지 않게 합니다. Codex 경로 Astra의 context window(272K)는 Opus 5.5보다 작으므로 큰 diff 검증은 범위를 나눠 전달합니다.
 - abort는 사용자가 실행을 중단한 의사이므로 fallback을 시작하지 않습니다. fallback이 실행돼도 verifier의 PASS 기준과 challenger의 가설/사실 분리 기준은 바뀌지 않습니다.
-- agent는 기존 단일 `modelFallback`과 순서형 `modelFallbacks` chain을 모두 지원합니다. 같은 Pi runtime 안의 fallback은 persisted session을 이어 쓰되 새 offset부터 terminal event를 읽고, Claude→Pi cross-runtime fallback은 서로 다른 session JSONL을 사용합니다.
+- agent는 기존 단일 `modelFallback`과 순서형 `modelFallbacks` chain을 모두 지원합니다. 같은 Pi runtime 안의 fallback은 persisted session을 이어 쓰되 새 offset부터 terminal event를 읽고, Claude→Pi cross-runtime fallback은 서로 다른 session JSONL을 사용합니다. 같은 session을 이어 쓰므로 실패한 시도는 완료 표식에 fallback 예정을 남기고, 실행 상태는 마지막 시도 기준으로 판정해 fallback이 도는 동안 error로 보이지 않게 합니다. 다음 시도는 이전 `pi` 프로세스가 끝난 뒤 시작해 두 프로세스가 같은 session을 동시에 쓰지 않게 합니다.
 - primary 모델의 도구 호출·구조화 출력·컨텍스트 한계는 역할별 fixture로 검증합니다. 반복 실패 시 전체 정책을 되돌리지 않고 해당 agent만 이전 primary로 복구합니다.
 - 모델 선택은 세대만이 아니라 역할 난도, 실패 시 되돌리기 비용, 독립 검증 필요성을 함께 기준으로 조정합니다.
 
