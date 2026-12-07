@@ -264,8 +264,22 @@ function parseSessionDetailSummary(sessionFile?: string): SessionDetailSummary {
 	return { finalOutput, turns };
 }
 
+/** 실패 사유에 붙일 stderr 끝부분. 빈 줄을 빼고 마지막 몇 줄만 짧게 남긴다 */
+function stderrTail(stderr: string): string {
+	const tail = stderr
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean)
+		.slice(-3)
+		.join(" | ");
+	return tail.length > 500 ? `${tail.slice(0, 500)}…` : tail;
+}
+
 export function diagnoseResultFailure(result: SingleResult): ResultFailureDiagnosis {
-	if (result.exitCode !== 0) return { failed: true, reason: `Subagent process exited with code ${result.exitCode}.` };
+	if (result.exitCode !== 0) {
+		const detail = result.errorMessage?.trim() || stderrTail(result.stderr);
+		return { failed: true, reason: `Subagent process exited with code ${result.exitCode}.${detail ? ` ${detail}` : ""}` };
+	}
 	if (result.stopReason === "error")
 		return { failed: true, reason: result.errorMessage || "Subagent reported stopReason=error." };
 	if (result.stopReason === "aborted") return { failed: true, reason: "Subagent execution was aborted." };
