@@ -25,7 +25,7 @@ import { cleanupPixelTimer } from "./above-widget.js";
 import { registerAll } from "./commands.js";
 import { HANG_CHECK_INTERVAL_MS, HANG_TIMEOUT_MS } from "./constants.js";
 import { registerAskMasterTool } from "./escalation.js";
-import { getSessionFileMtimeMs, readPersistedSessionSnapshot } from "./persisted-session.js";
+import { getSessionFileMtimeMs, readPersistedSessionSnapshot, resolvePersistedRunExitCode } from "./persisted-session.js";
 import { getLastNonEmptyLine } from "./runner.js";
 import { createStore, type SubagentStore } from "./store.js";
 import type { CommandRunState } from "./types.js";
@@ -45,11 +45,10 @@ function reconcileRunWithPersistedSession(run: CommandRunState): void {
 	if (snapshot.latestActivityAt && snapshot.latestActivityAt > run.lastActivityAt) {
 		run.lastActivityAt = snapshot.latestActivityAt;
 	}
-	if (!snapshot.isTerminal) return;
-
-	const exitCode =
-		snapshot.completionMarker?.exitCode ??
-		(snapshot.terminalStopReason === "error" || snapshot.terminalStopReason === "aborted" ? 1 : 0);
+	const exitCode = resolvePersistedRunExitCode(snapshot, {
+		live: run.abortController !== undefined && !run.abortController.signal.aborted,
+	});
+	if (exitCode === undefined) return;
 	run.status = exitCode === 0 ? "done" : "error";
 	if (snapshot.finalOutput) {
 		run.lastOutput = snapshot.finalOutput;

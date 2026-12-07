@@ -281,6 +281,7 @@ export async function runSingleAgent(
 				makeDetails,
 				attemptSessionFile,
 				attemptSessionBaseOffset,
+				{ hasNextAttempt: spec.hasNextAttempt },
 			);
 		},
 		onFallback: (next, previous) => {
@@ -604,6 +605,7 @@ async function runPiAgent(
 	makeDetails: (results: SingleResult[]) => SubagentDetails,
 	sessionFile?: string,
 	persistedSessionBaseOffset = 0,
+	{ hasNextAttempt = false }: { hasNextAttempt?: boolean } = {},
 ): Promise<SingleResult> {
 	const args: string[] = ["--mode", "json", "-p"];
 	if (sessionFile) args.push("--session", sessionFile);
@@ -646,7 +648,13 @@ async function runPiAgent(
 		completionMarkerWritten = true;
 		const stopReason = wasAborted ? "aborted" : currentResult.stopReason;
 		const normalizedExitCode = stopReason === "error" || stopReason === "aborted" ? 1 : exitCode;
-		appendCompletionMarker(sessionFile, { exitCode: normalizedExitCode, stopReason, runtime: "pi" });
+		appendCompletionMarker(sessionFile, {
+			exitCode: normalizedExitCode,
+			stopReason,
+			runtime: "pi",
+			// 같은 세션 파일에서 다음 fallback 모델이 이어 돈다. 실행 목록이 그동안 실패로 보이지 않게 표시한다
+			fallbackPending: hasNextAttempt && normalizedExitCode !== 0 && !wasAborted,
+		});
 	};
 
 	try {

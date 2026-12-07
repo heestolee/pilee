@@ -10,6 +10,8 @@ export interface ModelAttemptSpec {
 	runtime: AgentRuntime;
 	model?: string;
 	fallbackIndex: number;
+	/** 이 시도가 실패하면 다음 fallback 모델을 실행한다 */
+	hasNextAttempt: boolean;
 }
 
 export interface ModelAttempt<T> {
@@ -70,12 +72,14 @@ export function makeCrossRuntimeFallbackSessionFile(
 export async function executeModelFallbackChain<T extends { exitCode: number }>(
 	options: ExecuteModelFallbackChainOptions<T>,
 ): Promise<ModelAttempt<T>> {
+	const lastIndex = options.fallbackModels.length;
 	const specs: ModelAttemptSpec[] = [
-		{ runtime: options.primaryRuntime, model: options.primaryModel, fallbackIndex: 0 },
+		{ runtime: options.primaryRuntime, model: options.primaryModel, fallbackIndex: 0, hasNextAttempt: lastIndex > 0 },
 		...options.fallbackModels.map((model, index) => ({
 			runtime: resolveFallbackRuntime(options.primaryRuntime, model),
 			model,
 			fallbackIndex: index + 1,
+			hasNextAttempt: index + 1 < lastIndex,
 		})),
 	];
 
