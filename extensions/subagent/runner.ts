@@ -72,6 +72,9 @@ function extractToolNamesFromPrecedingAssistant(state: ClaudeStreamState): strin
 	return [];
 }
 
+/** 실패한 시도의 pi 프로세스가 끝나기를 기다리는 최대 시간. 강제 종료 경로의 SIGKILL(5초)보다 길다 */
+const PREVIOUS_ATTEMPT_EXIT_WAIT_MS = 7000;
+
 function appendStderrDiagnostic(result: SingleResult, message: string): void {
 	const line = `[runner] ${message}`;
 	result.stderr = result.stderr ? `${result.stderr.trimEnd()}\n${line}\n` : `${line}\n`;
@@ -656,6 +659,7 @@ async function runPiAgent(
 			fallbackPending: hasNextAttempt && normalizedExitCode !== 0 && !wasAborted,
 		});
 	};
+	let processExited: Promise<void> | undefined;
 
 	try {
 		if (agent.systemPrompt.trim()) {
@@ -669,6 +673,10 @@ async function runPiAgent(
 
 		const exitCode = await new Promise<number>((resolve) => {
 			const proc = spawn("pi", args, { cwd: defaultCwd, shell: false, stdio: ["ignore", "pipe", "pipe"] });
+			processExited = new Promise<void>((resolveExit) => {
+				proc.once("exit", () => resolveExit());
+				proc.once("error", () => resolveExit());
+			});
 			let buffer = "";
 			let procExited = false;
 			let settled = false;
@@ -988,6 +996,11 @@ async function runPiAgent(
 
 		currentResult.exitCode = exitCode;
 		if (wasAborted) throw new Error("Subagent was aborted");
+		// 강제 종료 경로는 SIGTERM 만 보내고 바로 끝난다. 다음 fallback 시도가 같은 세션 파일을 열기 전에
+		// 이전 pi 프로세스가 세션 기록을 마치고 끝날 때까지 기다린다(SIGKILL 은 5초 뒤)
+		if (hasNextAttempt && exitCode !== 0 && processExited) {
+			await Promise.race([processExited, new Promise<void>((resolveWait) => setTimeout(resolveWait, PREVIOUS_ATTEMPT_EXIT_WAIT_MS))]);
+		}
 		return currentResult;
 	} finally {
 		if (tmpPromptPath)
