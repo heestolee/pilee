@@ -43,7 +43,7 @@
     "test:archive": "node scripts/run-typescript-test.mjs extensions/archive-to-html/session-search.test.ts extensions/archive-to-html/session-open.test.ts extensions/archive-to-html/capture-reports.test.ts extensions/archive-to-html/worktree-archive.test.ts",
     "test:companion-window": "node scripts/run-typescript-test.mjs extensions/utils/companion-window.test.ts",
     "test:glimpse-snapshot": "node scripts/run-typescript-test.mjs extensions/utils/glimpse-snapshot.test.ts",
-    "test:live-evidence": "node scripts/run-typescript-test.mjs extensions/live-evidence/evidence.test.ts extensions/live-evidence/viewer.test.ts extensions/live-evidence/index.test.ts extensions/live-evidence/producers/ios-firebase.test.mjs",
+    "test:live-evidence": "node scripts/run-typescript-test.mjs extensions/live-evidence/evidence.test.ts extensions/live-evidence/viewer.test.ts extensions/live-evidence/index.test.ts extensions/live-evidence/producers/ios-log.test.mjs",
     "test:companion-shortcut": "node scripts/run-typescript-test.mjs extensions/frame-studio/companion-shortcut.test.ts",
     "test:tft-studio": "node scripts/run-typescript-test.mjs extensions/frame-studio/question-display.test.ts extensions/frame-studio/mermaid-rendering.test.ts extensions/frame-studio/scroll-preservation.test.ts extensions/frame-studio/companion-shortcut.test.ts extensions/utils/companion-window.test.ts",
     "test:idle-screensaver": "node scripts/run-typescript-test.mjs extensions/idle-screensaver/render.test.ts extensions/idle-screensaver/task-source.test.ts extensions/idle-screensaver/last-interaction.test.ts extensions/idle-screensaver/stale-ctx.test.ts",

@@ -34,7 +34,7 @@ export default function liveEvidenceExtension(pi: ExtensionAPI) {
     description: "실제 producer가 갱신하는 화면 PNG(왼쪽)와 선별된 로그 파일(오른쪽 터미널 창)을 함께 표시한다. capture는 한 장(PNG·HTML·출처 manifest), record_start→record_stop은 화면·로그가 바뀐 프레임을 모아 MP4와 GIF를 만든다. start/capture/record_start/record_stop/stop. 기기·Metro·producer는 조작하지 않는다.",
     promptGuidelines: [
       "네이티브 화면과 Analytics/네트워크/오류 로그의 대응을 보여줄 때 사용한다. 프로젝트별 provider가 승인된 기기에서 PNG를 임시 파일로 찍은 뒤 mv로 교체하고, 실제 프로세스의 필요한 로그만 줄 단위로 선별해 파일에 쓰도록 한다.",
-      "iOS Simulator + Firebase Analytics는 같은 패키지의 extensions/live-evidence/producers/ios-firebase.mjs ios --udid <UDID> --process <앱 프로세스> --out <폴더>를 백그라운드로 띄우고, 처음 출력한 liveEvidence 값(imagePath·logPath·title·heading·source·filter)을 start에 그대로 넘긴다. 끝나면 그 프로세스에 SIGTERM을 보낸다.",
+      "iOS Simulator는 같은 패키지의 extensions/live-evidence/producers/ios-log.mjs ios --udid <UDID> --out <폴더>를 백그라운드로 띄운다. --process <앱 프로세스>만 주면 Firebase Analytics를 화면 이름·사용자 속성·업로드 응답으로 정리하고, GA가 아닌 로그(네트워크·콘솔·오류)는 --predicate '<log predicate>'로 걸러 원본 줄을 시각·분류·내용으로 보여 준다(--format firebase|raw로 바꿀 수 있음). 처음 출력한 liveEvidence 값(imagePath·logPath·title·heading·source·filter)을 start에 그대로 넘기고, 끝나면 그 프로세스에 SIGTERM을 보낸다.",
       "로그 파일의 각 줄은 일반 텍스트이거나 {\"time\":\"21:19:28\",\"label\":\"screen_view\",\"text\":\"→ home\",\"tone\":\"highlight\"} 형식의 JSON이다. tone은 normal|highlight|muted|error. heading·source·filter로 터미널 머리말에 원본 명령과 표시 기준을 적는다.",
       "이미 있는 정적 PNG나 과거 로그를 실시간 수집이라고 소개하지 않는다. 상태줄의 화면·로그 갱신 시각을 확인하고 멈춰 있으면 producer부터 확인한다.",
       "녹화는 화면 PNG 내용이나 표시 줄이 바뀔 때만 프레임을 남기고, 같은 화면이 오래 유지된 구간은 maxHoldSeconds(기본 2.5초)로 줄인다. 실제 경과는 각 프레임 상태줄의 관찰 시각으로 확인한다.",

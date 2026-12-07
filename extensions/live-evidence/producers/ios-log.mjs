@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// iOS Simulator 화면 PNG와 Firebase Analytics 로그를 live_evidence가 읽는 파일로 계속 갱신하는 범용 producer.
+// iOS Simulator 화면 PNG와 log stream 출력을 live_evidence가 읽는 파일로 계속 갱신하는 producer.
+// 기본은 Firebase Analytics 정리 표시이고, --predicate로 다른 로그(네트워크·콘솔·오류 등)를 걸러 원본 줄 그대로 보여 준다.
 // 기기에서는 screenshot과 log stream만 실행하고 앱 조작·데이터 변경은 하지 않는다.
 import { spawn, execFile } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
@@ -55,18 +56,56 @@ export function createFirebaseIosFormatter() {
   };
 }
 
+const COMPACT = /^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+\s+(\S+)\s+(\S+?)\[\d+:[0-9a-f]+\]\s+(.*)$/;
+
+// --style compact 줄을 시각·분류·내용으로만 나눈다. 분류는 [subsystem:category]의 category, 없으면 프로세스 이름이다.
+export function createRawIosFormatter() {
+  return {
+    push(line) {
+      const trimmed = line.trimEnd();
+      if (!trimmed.trim() || trimmed.startsWith('Filtering the log data') || /^Timestamp\s+Ty\s/.test(trimmed)) return [];
+      const header = COMPACT.exec(trimmed);
+      if (!header) return [{ text: trimmed }];
+      const [, time, type, processName, rest] = header;
+      let label = processName;
+      let text = rest;
+      if (rest.startsWith('[')) {
+        let depth = 0;
+        for (let i = 0; i < rest.length; i += 1) {
+          if (rest[i] === '[') depth += 1;
+          if (rest[i] === ']' && --depth === 0) {
+            const scope = rest.slice(1, i);
+            const category = scope.includes(':') ? scope.slice(scope.indexOf(':') + 1) : scope;
+            label = category.replace(/^\[|\]$/g, '') || processName;
+            text = rest.slice(i + 1).trimStart();
+            break;
+          }
+        }
+      }
+      return [{ time, label, text, ...(/^[EF]/.test(type) ? { tone: 'error' } : {}) }];
+    },
+    flush: () => [],
+  };
+}
+
 function parseArgs(argv) {
   const [platform, ...rest] = argv;
   const options = { platform, interval: 500 };
   for (let i = 0; i < rest.length; i += 2) {
     const key = rest[i]?.replace(/^--/, '');
-    if (!['udid', 'process', 'out', 'interval', 'bundle'].includes(key) || rest[i + 1] === undefined) throw new Error(`알 수 없는 인자: ${rest[i]}`);
+    if (!['udid', 'process', 'out', 'interval', 'bundle', 'predicate', 'format'].includes(key) || rest[i + 1] === undefined) throw new Error(`알 수 없는 인자: ${rest[i]}`);
     options[key] = key === 'interval' ? Number(rest[i + 1]) : rest[i + 1];
   }
-  if (platform !== 'ios') throw new Error('현재는 ios만 지원합니다: ios-firebase.mjs ios --udid <UDID> --process <앱 프로세스> --out <폴더>');
+  if (platform !== 'ios') throw new Error('현재는 ios만 지원합니다: ios-log.mjs ios --udid <UDID> (--process <앱 프로세스> | --predicate <log predicate>) --out <폴더>');
   if (!/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i.test(options.udid ?? '')) throw new Error('--udid에 Simulator UDID가 필요합니다.');
-  // log predicate에 그대로 들어가므로 따옴표·연산자가 들어갈 수 없는 이름만 받는다.
-  if (!/^[\w.-]+$/.test(options.process ?? '')) throw new Error('--process에 앱 프로세스 이름이 필요합니다(영문·숫자·._-).');
+  if (options.predicate !== undefined && (!options.predicate.trim() || options.predicate.length > 2000 || /[\x00-\x1f]/.test(options.predicate))) {
+    throw new Error('--predicate는 2000자 이하의 한 줄 log predicate여야 합니다. 예: subsystem == "com.example" AND eventMessage CONTAINS "GET"');
+  }
+  // 기본 Firebase predicate에 그대로 들어가므로 따옴표·연산자가 들어갈 수 없는 이름만 받는다.
+  if (options.predicate === undefined && options.process === undefined) throw new Error('--process(기본 Firebase 필터) 또는 --predicate가 필요합니다.');
+  if (options.process !== undefined && !/^[\w.-]+$/.test(options.process)) throw new Error('--process는 영문·숫자·._-만 받습니다.');
+  options.format ??= options.predicate === undefined ? 'firebase' : 'raw';
+  if (!['firebase', 'raw'].includes(options.format)) throw new Error('--format은 firebase 또는 raw입니다.');
   if (!options.out) throw new Error('--out에 출력 폴더가 필요합니다.');
   if (!(options.interval >= 200)) throw new Error('--interval은 200ms 이상이어야 합니다.');
   return options;
@@ -80,18 +119,20 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   const out = resolve(options.out);
   await mkdir(out, { recursive: true, mode: 0o700 });
-  const files = { image: join(out, 'screen.png'), log: join(out, 'firebase.jsonl'), raw: join(out, 'raw-firebase.log'), status: join(out, 'status.json') };
-  const predicate = `process == "${options.process}" AND subsystem == "com.google.firebase.analytics"`;
+  const files = { image: join(out, 'screen.png'), log: join(out, 'display.jsonl'), raw: join(out, 'raw.log'), status: join(out, 'status.json') };
+  const predicate = options.predicate ?? `process == "${options.process}" AND subsystem == "com.google.firebase.analytics"`;
+  const firebase = options.format === 'firebase';
+  const appName = options.bundle ?? options.process ?? 'iOS Simulator';
   const status = {
-    state: 'running', pid: process.pid, platform: 'ios', udid: options.udid, process: options.process,
+    state: 'running', pid: process.pid, platform: 'ios', udid: options.udid, process: options.process, predicate, format: options.format,
     startedAt: new Date().toISOString(), updatedAt: null, screenshots: 0, lastScreenshotAt: null, displayLines: 0, lastDisplayAt: null, rawLines: 0, errors: [],
     files,
     liveEvidence: {
       imagePath: files.image, logPath: files.log,
-      title: `${options.process} 실시간 Firebase Analytics 로그`,
-      heading: `iOS 실시간 GA 로그 (${options.bundle ?? options.process})`,
+      title: firebase ? `${options.process ?? 'iOS'} 실시간 Firebase Analytics 로그` : `${options.process ?? 'iOS'} 실시간 로그`,
+      heading: firebase ? `iOS 실시간 GA 로그 (${appName})` : `iOS 실시간 로그 (${appName})`,
       source: `xcrun simctl spawn <기기> log stream --level debug --style compact\n${predicate}`,
-      filter: 'screen_view 화면 이름, 앱 이벤트, 사용자 속성 설정·삭제, 업로드 응답만',
+      filter: firebase ? 'screen_view 화면 이름, 앱 이벤트, 사용자 속성 설정·삭제, 업로드 응답만' : 'predicate에 맞는 줄 전체(시각·분류·내용으로만 나눔)',
     },
   };
   const writeStatus = async () => {
@@ -110,9 +151,9 @@ async function main() {
     status.lastDisplayAt = new Date().toISOString();
   };
   const clock = () => new Date().toTimeString().slice(0, 8);
-  emit({ time: clock(), label: '수집 시작', text: `log stream (${options.process})`, tone: 'muted' });
+  emit({ time: clock(), label: '수집 시작', text: `log stream (${options.process ?? 'predicate'})`, tone: 'muted' });
 
-  const formatter = createFirebaseIosFormatter();
+  const formatter = firebase ? createFirebaseIosFormatter() : createRawIosFormatter();
   const stream = spawn('xcrun', ['simctl', 'spawn', options.udid, 'log', 'stream', '--level', 'debug', '--style', 'compact', '--predicate', predicate], { stdio: ['ignore', 'pipe', 'pipe'] });
   createInterface({ input: stream.stdout }).on('line', (line) => {
     raw.write(`${line}\n`);

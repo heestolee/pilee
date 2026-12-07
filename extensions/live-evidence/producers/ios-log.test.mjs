@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createFirebaseIosFormatter } from './ios-firebase.mjs';
+import { createFirebaseIosFormatter, createRawIosFormatter } from './ios-log.mjs';
 
 const head = (time, code, message) => `2026-01-01 ${time}.100 Db App[1:2] [com.google.firebase.analytics:[FirebaseAnalytics]] 13.1.1 - [FirebaseAnalytics][${code}] ${message}`;
 const FIXTURE = [
@@ -45,10 +45,32 @@ test('Firebase iOS 원본 줄을 화면 이름·앱 이벤트·사용자 속성�
   ]);
 });
 
+test('predicate 원본 줄은 시각·분류·내용으로 나누고 오류 줄은 강조하며 여러 줄 메시지는 이어 붙인다', () => {
+  const formatter = createRawIosFormatter();
+  const lines = [
+    'Filtering the log data using "subsystem == \\"com.example.net\\""',
+    'Timestamp               Ty Process[PID:TID]',
+    '2026-01-01 10:00:00.100 Df App[1:2a] [com.example.net:http] GET /graphql 200 (120ms)',
+    '2026-01-01 10:00:01.200 E  App[1:2b] [com.example.net:http] POST /graphql 500',
+    '    {"errors": 1}',
+    '2026-01-01 10:00:02.300 I  App[1:2c] plain message without subsystem',
+    '',
+  ].flatMap((line) => formatter.push(line));
+  assert.deepEqual(lines, [
+    { time: '10:00:00', label: 'http', text: 'GET /graphql 200 (120ms)' },
+    { time: '10:00:01', label: 'http', text: 'POST /graphql 500', tone: 'error' },
+    { text: '    {"errors": 1}' },
+    { time: '10:00:02', label: 'App', text: 'plain message without subsystem' },
+  ]);
+  const nested = createRawIosFormatter().push(FIXTURE[0]);
+  assert.equal(nested[0].label, 'FirebaseAnalytics');
+  assert.match(nested[0].text, /^13\.1\.1 - \[FirebaseAnalytics\]\[I-ACS023087\] User property set/);
+});
+
 test('가짜 xcrun으로 화면 교체·표시 줄 기록·SIGTERM 정리를 확인하고 잘못된 인자는 거부한다', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'ios-firebase-producer-'));
+  const dir = await mkdtemp(join(tmpdir(), 'ios-log-producer-'));
   const bin = join(dir, 'bin'), out = join(dir, 'out');
-  const script = fileURLToPath(new URL('./ios-firebase.mjs', import.meta.url));
+  const script = fileURLToPath(new URL('./ios-log.mjs', import.meta.url));
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOZkAAAAASUVORK5CYII=', 'base64');
   try {
     await writeFile(join(dir, 'fixture.png'), png);
@@ -57,7 +79,7 @@ test('가짜 xcrun으로 화면 교체·표시 줄 기록·SIGTERM 정리를 확
     await writeFile(join(bin, 'xcrun'), `#!/bin/bash
 echo "$*" >> "${dir}/calls.txt"
 if [ "$1 $2" = "simctl io" ]; then cp "${dir}/fixture.png" "\${@: -1}"; exit 0; fi
-if [ "$1 $2" = "simctl spawn" ]; then echo $$ > "${dir}/stream.pid"; cat "${dir}/fixture.log"; exec sleep 60; fi
+if [ "$1 $2" = "simctl spawn" ]; then echo $$ > "${dir}/stream.pid"; printf '%s' "\${@: -1}" > "${dir}/predicate.txt"; cat "\${FIXTURE_LOG:-${dir}/fixture.log}"; exec sleep 60; fi
 exit 9
 `);
     await chmod(join(bin, 'xcrun'), 0o755);
@@ -86,15 +108,44 @@ exit 9
     const finalStatus = JSON.parse(await readFile(join(out, 'status.json'), 'utf8'));
     assert.equal(finalStatus.state, 'stopped');
     assert.deepEqual(await readFile(join(out, 'screen.png')), png);
-    const display = (await readFile(join(out, 'firebase.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+    const display = (await readFile(join(out, 'display.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
     assert.equal(display[0].label, '수집 시작');
     assert.deepEqual(display[1], { time: '10:00:01', label: 'screen_view', text: '→ home', tone: 'highlight' });
     assert.ok((await readdir(out)).every((name) => !name.includes('tmp')));
-    for (const name of ['firebase.jsonl', 'raw-firebase.log', 'status.json']) assert.equal((await (await import('node:fs/promises')).stat(join(out, name))).mode & 0o777, 0o600);
+    for (const name of ['display.jsonl', 'raw.log', 'status.json']) assert.equal((await (await import('node:fs/promises')).stat(join(out, name))).mode & 0o777, 0o600);
     const streamPid = Number(await readFile(join(dir, 'stream.pid'), 'utf8'));
     assert.throws(() => process.kill(streamPid, 0));
     const calls = await readFile(join(dir, 'calls.txt'), 'utf8');
     assert.ok(calls.split('\n').filter(Boolean).every((call) => /^simctl (io \S+ screenshot|spawn \S+ log stream)/.test(call)), calls);
+
+    // --predicate를 주면 그 조건을 log stream에 그대로 넘기고 원본 줄 형식으로 표시한다.
+    const udid = '00000000-0000-0000-0000-000000000000';
+    const run = (args, extraEnv = {}) => spawn(process.execPath, [script, 'ios', '--udid', udid, ...args], { env: { ...env, ...extraEnv } });
+    const exitOf = (child) => new Promise((r) => child.on('exit', r));
+    assert.equal(await exitOf(run(['--out', out])), 2);
+    assert.equal(await exitOf(run(['--predicate', 'subsystem == "a"\nOR 1', '--out', out])), 2);
+    assert.equal(await exitOf(run(['--predicate', 'subsystem == "a"', '--format', 'pretty', '--out', out])), 2);
+    await writeFile(join(dir, 'network.log'), '2026-01-01 10:00:00.100 Df App[1:2a] [com.example.net:http] GET /graphql 200\n');
+    const predicate = 'subsystem == "com.example.net" AND eventMessage CONTAINS[c] "graphql"';
+    const netOut = join(dir, 'net');
+    const raw = run(['--predicate', predicate, '--bundle', 'com.example.app', '--out', netOut, '--interval', '200'], { FIXTURE_LOG: join(dir, 'network.log') });
+    let rawStdout = '';
+    raw.stdout.on('data', (chunk) => { rawStdout += chunk; });
+    let rawStatus;
+    for (const until = Date.now() + 8000; Date.now() < until;) {
+      await new Promise((r) => setTimeout(r, 200));
+      try { rawStatus = JSON.parse(await readFile(join(netOut, 'status.json'), 'utf8')); } catch { continue; }
+      if (rawStatus.displayLines >= 2) break;
+    }
+    raw.kill('SIGTERM');
+    assert.equal(await exitOf(raw), 0);
+    assert.equal(await readFile(join(dir, 'predicate.txt'), 'utf8'), predicate);
+    const rawReady = JSON.parse(rawStdout.split('\n')[0]).liveEvidence;
+    assert.equal(rawReady.heading, 'iOS 실시간 로그 (com.example.app)');
+    assert.ok(rawReady.source.endsWith(predicate));
+    const rawDisplay = (await readFile(join(netOut, 'display.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(rawDisplay[1], { time: '10:00:00', label: 'http', text: 'GET /graphql 200' });
+    assert.equal(JSON.parse(await readFile(join(netOut, 'status.json'), 'utf8')).format, 'raw');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
