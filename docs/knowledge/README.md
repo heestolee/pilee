@@ -165,7 +165,7 @@ node scripts/knowledge.mjs --confirm verify-report-workflow
 |---|---|---:|---:|---:|---|
 | [완료 선언은 증거 뒤에만 온다](./evidence-first-verification-gate.md) | active | high | 2026-06-02 | 91c739f | verify, evidence, gate, done, ready, verification |
 | [Frame과 Verify는 구조화 계약이다](./frame-verify-contract.md) | active | high | 2026-10-08 | 93b6e0a | frame, verify, frame-json, success-criteria, contract, verification |
-| [화면과 로그를 함께 보여줄 때는 원본 출처와 관찰 시점을 드러낸다](./screen-log-evidence.md) | active | medium | 2026-12-03 | 38a53b2 | live-evidence, screen, log, gif, recording, native |
+| [화면과 로그를 함께 보여줄 때는 원본 출처와 관찰 시점을 드러낸다](./screen-log-evidence.md) | active | medium | 2026-12-07 | 4c0d195 | live-evidence, screen, log, gif, recording, native |
 | [반복 검증 실패는 baseline cache로 분리한다](./validation-baseline-failure-cache.md) | active | high | 2026-06-02 | d8f8c4c | preflight, validation, baseline, failure, cache, verification |
 | [검증 중 코드 변경은 이전 검증을 무효화한다](./verification-invalidation-on-change.md) | active | high | 2026-06-02 | 61ccbc9 | verify, invalidation, code-change, freshness, gate, 검증 |
 | [Verify Report와 coverage-aware 증거 검증 흐름](./verify-report-workflow.md) | deprecated | high | 2026-06-18 | 694e155 | verify-report, verification, evidence, coverage, capture, crop |

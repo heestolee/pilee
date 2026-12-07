@@ -19,8 +19,8 @@ applies_to:
   - extensions/live-evidence
 source:
   - user-direction:2026-12-02-screen-and-live-log
-reviewed_at: 2026-12-03
-reviewed_commit: 38a53b2cae5057dcc905c61cdacce81f139f7831
+reviewed_at: 2026-12-07
+reviewed_commit: 4c0d1953c2be36e97e06cf7ac3fb0a96756afef7
 related:
   - evidence-first-verification-gate
   - live-artifact-preview-pattern
@@ -44,7 +44,7 @@ related:
 - 화면 PNG나 표시 줄이 바뀐 순간의 프레임을 모아 MP4와 GIF로 만드는 녹화(`record_start`→`record_stop`)
 - 알려진 자격증명·이메일 형태의 표시 전 마스킹, 자신이 연 서버·창·녹화의 종료
 
-범용 producer(예: `producers/ios-firebase.mjs`)는 기기에서 screenshot과 log stream만 실행해 위 두 파일을 갱신합니다. 원본 로그도 별도 파일로 남겨, 표시 줄이 원본의 어느 줄에서 왔는지 다시 확인할 수 있게 합니다. 기기 사용권, 앱 조작, 계정과 같은 프로젝트별 실행값은 private provider가 맡고, 공개 코드에는 특정 서비스·계정·기기 값을 넣지 않습니다.
+범용 producer(예: `producers/ios-log.mjs`)는 기기에서 screenshot과 log stream만 실행해 위 두 파일을 갱신합니다. 걸러 읽는 조건(log predicate)은 인자로 받습니다. 정리 규칙이 있는 로그(Firebase Analytics)는 보기 좋은 줄로 바꾸고, 그 밖의 로그는 원본 줄을 시각·분류·내용으로만 나눠 보여 줍니다. 원본 로그도 별도 파일로 남겨, 표시 줄이 원본의 어느 줄에서 왔는지 다시 확인할 수 있게 합니다. 기기 사용권, 앱 조작, 계정과 같은 프로젝트별 실행값은 private provider가 맡고, 공개 코드에는 특정 서비스·계정·기기 값을 넣지 않습니다.
 
 ## Honesty Rule
 
