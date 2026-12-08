@@ -11,10 +11,13 @@ import { Type } from "typebox";
 const MEMORY_ROOT = join(homedir(), ".pi", "memory");
 
 type Scope = "user" | "project";
+// rule은 매 호출 시스템 프롬프트에 들어가고, record는 저장만 하고 recall로 찾는다. kind가 없는 예전 항목은 rule로 본다.
+type MemoryKind = "rule" | "record";
 
 interface Memory {
 	id: string;
 	scope: Scope;
+	kind?: MemoryKind;
 	topic: string;
 	content: string;
 	createdAt: number;
@@ -83,12 +86,17 @@ function getAllMemories(projectId: string): Memory[] {
 	return [...userMems, ...projectMems];
 }
 
-function addMemory(scope: Scope, projectId: string, topic: string, content: string): Memory {
+function isRecord(m: Memory): boolean {
+	return m.kind === "record";
+}
+
+function addMemory(scope: Scope, projectId: string, topic: string, content: string, kind: MemoryKind): Memory {
 	const dir = scope === "user" ? userDir() : projectDir(projectId);
 	const index = loadIndex(dir);
 	const mem: Memory = {
 		id: generateId(),
 		scope,
+		kind,
 		topic: topic || "general",
 		content,
 		createdAt: Date.now(),
@@ -112,14 +120,29 @@ function deleteMemory(id: string, projectId: string): boolean {
 	return false;
 }
 
+function toggleMemoryKind(id: string, projectId: string): void {
+	for (const dir of [userDir(), projectDir(projectId)]) {
+		const index = loadIndex(dir);
+		const mem = index.memories.find((m) => m.id === id);
+		if (!mem) continue;
+		mem.kind = isRecord(mem) ? "rule" : "record";
+		mem.updatedAt = Date.now();
+		saveIndex(dir, index);
+		return;
+	}
+}
+
+// 단어를 모두 포함한 항목을 먼저 돌려주고, 없으면 많이 맞는 순서로 일부만 돌려준다.
 function searchMemories(query: string, projectId: string): Memory[] {
-	const all = getAllMemories(projectId);
-	const q = query.toLowerCase();
-	return all.filter((m) =>
-		m.content.toLowerCase().includes(q) ||
-		m.topic.toLowerCase().includes(q) ||
-		m.id.includes(q),
-	);
+	const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+	if (terms.length === 0) return [];
+	const scored = getAllMemories(projectId).map((m) => {
+		const haystack = `${m.topic} ${m.content} ${m.id}`.toLowerCase();
+		return { m, hits: terms.filter((term) => haystack.includes(term)).length };
+	});
+	const all = scored.filter((s) => s.hits === terms.length).map((s) => s.m);
+	if (all.length) return all;
+	return scored.filter((s) => s.hits > 0).sort((a, b) => b.hits - a.hits).slice(0, 20).map((s) => s.m);
 }
 
 // ─── System prompt injection ───────────────────────────────────────────────
@@ -128,7 +151,12 @@ function buildMemorySnippet(memories: Memory[]): string {
 	if (memories.length === 0) return "";
 	const lines = ["<memories>", "The following memories are stored from previous sessions:"];
 	const byTopic = new Map<string, Memory[]>();
+	const recordTopics = new Map<string, number>();
 	for (const m of memories) {
+		if (isRecord(m)) {
+			recordTopics.set(m.topic, (recordTopics.get(m.topic) ?? 0) + 1);
+			continue;
+		}
 		const key = `[${m.scope}] ${m.topic}`;
 		if (!byTopic.has(key)) byTopic.set(key, []);
 		byTopic.get(key)!.push(m);
@@ -139,6 +167,10 @@ function buildMemorySnippet(memories: Memory[]): string {
 			lines.push(`- ${m.content} (id: ${m.id})`);
 		}
 	}
+	if (recordTopics.size) {
+		const counts = [...recordTopics].sort((a, b) => b[1] - a[1]).map(([topic, count]) => `${topic} ${count}`).join(", ");
+		lines.push(`\nWork records are stored but not loaded (deploys, commits, versions, backup/receipt paths, investigation results): ${counts}. Search them with the recall tool before relying on past work details.`);
+	}
 	lines.push("</memories>");
 	return lines.join("\n");
 }
@@ -147,6 +179,10 @@ function buildMemorySnippet(memories: Memory[]): string {
 
 function text(msg: string) {
 	return { content: [{ type: "text" as const, text: msg }], details: {} };
+}
+
+function label(m: Memory): string {
+	return `[${m.scope}/${m.topic}${isRecord(m) ? " · record" : ""}]`;
 }
 
 // ─── Overlay ───────────────────────────────────────────────────────────────
@@ -180,6 +216,7 @@ async function showMemoryOverlay(ctx: ExtensionCommandContext, projectId: string
 				lines.push(`  ${theme.fg("warning", "↑/↓, k/j")}  ${theme.fg("border", "항목 이동")}`);
 				lines.push(`  ${theme.fg("warning", "Enter")}     ${theme.fg("border", "상세 보기")}`);
 				lines.push(`  ${theme.fg("warning", "d")}         ${theme.fg("border", "삭제")}`);
+				lines.push(`  ${theme.fg("warning", "t")}         ${theme.fg("border", "규칙(매 호출 포함) ↔ 기록(recall 검색) 전환")}`);
 				lines.push(`  ${theme.fg("warning", "s")}         ${theme.fg("border", "scope 변경 (All→Global→Project)")}`);
 				lines.push(`  ${theme.fg("warning", "/")}         ${theme.fg("border", "검색")}`);
 				lines.push(`  ${theme.fg("warning", ",")}         ${theme.fg("border", "이 도움말")}`);
@@ -204,14 +241,14 @@ async function showMemoryOverlay(ctx: ExtensionCommandContext, projectId: string
 					if (viewingId) {
 						const mem = mems.find((m) => m.id === viewingId);
 						if (mem) {
-							lines.push(`  ${theme.fg("accent", `#${mem.id}`)} ${theme.fg("borderAccent", `[${mem.scope}]`)} ${mem.topic}`);
+							lines.push(`  ${theme.fg("accent", `#${mem.id}`)} ${theme.fg("borderAccent", `[${mem.scope}]`)} ${mem.topic} ${theme.fg("border", isRecord(mem) ? "기록" : "규칙")}`);
 							lines.push(`  ${theme.fg("borderAccent", `Created: ${new Date(mem.createdAt).toLocaleDateString()}`)}`);
 							lines.push("");
 							for (const line of mem.content.split("\n")) {
 								lines.push(`  ${line}`);
 							}
 							lines.push("");
-							lines.push(`  ${theme.fg("border", "Esc 돌아가기 · d 삭제")}`);
+							lines.push(`  ${theme.fg("border", "Esc 돌아가기 · d 삭제 · t 규칙/기록 전환")}`);
 						}
 					} else if (mems.length === 0) {
 						lines.push(searchQuery ? `  ${theme.fg("border", `"${searchQuery}" 검색 결과 없음`)}` : `  ${theme.fg("border", "메모리 없음. /remember로 추가하세요.")}`);
@@ -225,7 +262,7 @@ async function showMemoryOverlay(ctx: ExtensionCommandContext, projectId: string
 							const m = mems[i];
 							const sel = i === selectedIdx;
 							const cursor = sel ? theme.fg("accent", "▶") : " ";
-							const scope = m.scope === "user" ? theme.fg("borderAccent", "G") : theme.fg("accent", "P");
+							const scope = `${m.scope === "user" ? theme.fg("borderAccent", "G") : theme.fg("accent", "P")}${isRecord(m) ? theme.fg("border", "r") : " "}`;
 							const topic = m.topic.padEnd(15);
 							const preview = m.content.split("\n")[0].slice(0, 60);
 							const content = sel ? theme.fg("accent", preview) : preview;
@@ -234,7 +271,7 @@ async function showMemoryOverlay(ctx: ExtensionCommandContext, projectId: string
 					}
 
 					lines.push(theme.fg("accent", "─".repeat(w)));
-					lines.push(`  ${theme.fg("border", "↑↓ 이동 · Enter 상세 · d 삭제 · s scope · / 검색 · q 닫기")}`);
+					lines.push(`  ${theme.fg("border", "↑↓ 이동 · Enter 상세 · d 삭제 · t 규칙/기록 · s scope · / 검색 · q 닫기")}`);
 					return lines;
 				},
 				handleInput: (data: string) => {
@@ -269,6 +306,8 @@ async function showMemoryOverlay(ctx: ExtensionCommandContext, projectId: string
 					if (viewingId) {
 						if (matchesKey(data, Key.escape)) {
 							viewingId = null;
+						} else if (data === "t") {
+							toggleMemoryKind(viewingId, projectId);
 						} else if (data === "d") {
 							deleteMemory(viewingId, projectId);
 							viewingId = null;
@@ -290,6 +329,9 @@ async function showMemoryOverlay(ctx: ExtensionCommandContext, projectId: string
 							deleteMemory(m.id, projectId);
 							if (selectedIdx >= getFiltered().length) selectedIdx = Math.max(0, getFiltered().length - 1);
 						}
+					} else if (data === "t") {
+						const m = mems[selectedIdx];
+						if (m) toggleMemoryKind(m.id, projectId);
 					} else if (data === "s") {
 						scopeFilter = scopeFilter === "all" ? "user" : scopeFilter === "user" ? "project" : "all";
 						selectedIdx = 0;
@@ -335,16 +377,17 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "remember",
 		label: "Remember",
-		description: "Save a fact, rule, or lesson to long-term memory. Survives across sessions.",
+		description: "Save to long-term memory. Survives across sessions. Rules are loaded into every system prompt, so keep them short; records are only found through recall.",
 		parameters: Type.Object({
 			content: Type.String({ description: "What to remember" }),
+			kind: Type.Union([Type.Literal("rule"), Type.Literal("record")], { description: "rule = preference, rule, lesson or runbook that should guide future work. record = what happened: deploys, commits, versions, backup/receipt paths, investigation results, status snapshots." }),
 			scope: Type.Optional(Type.Union([Type.Literal("user"), Type.Literal("project")], { description: "user = global, project = this repo only. Default: project" })),
 			topic: Type.Optional(Type.String({ description: "Category (e.g. 'coding-rules', 'project-setup', 'debugging'). Default: 'general'" })),
 		}),
 		async execute(_id, params) {
 			const scope = params.scope ?? "project";
-			const mem = addMemory(scope, projectId, params.topic ?? "general", params.content);
-			return text(`Remembered [${scope}/${mem.topic}]: ${mem.content.slice(0, 80)}… (id: ${mem.id})`);
+			const mem = addMemory(scope, projectId, params.topic ?? "general", params.content, params.kind);
+			return text(`Remembered ${params.kind} [${scope}/${mem.topic}]: ${mem.content.slice(0, 80)}… (id: ${mem.id})`);
 		},
 	});
 
@@ -352,26 +395,26 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "recall",
 		label: "Recall",
-		description: "Search long-term memories by keyword, or retrieve by ID.",
+		description: "Search long-term memories (rules and work records) by keywords, or retrieve by ID.",
 		parameters: Type.Object({
-			query: Type.Optional(Type.String({ description: "Search keyword" })),
+			query: Type.Optional(Type.String({ description: "Space-separated keywords; memories containing all of them come first" })),
 			id: Type.Optional(Type.String({ description: "Memory ID to retrieve" })),
 		}),
 		async execute(_id, params) {
 			if (params.id) {
 				const all = getAllMemories(projectId);
 				const mem = all.find((m) => m.id === params.id);
-				return mem ? text(`[${mem.scope}/${mem.topic}] ${mem.content}`) : text(`Memory not found: ${params.id}`);
+				return mem ? text(`${label(mem)} ${mem.content}`) : text(`Memory not found: ${params.id}`);
 			}
 			if (params.query) {
 				const results = searchMemories(params.query, projectId);
 				if (results.length === 0) return text(`No memories matching "${params.query}".`);
-				return text(results.map((m) => `[${m.scope}/${m.topic}] ${m.content} (id: ${m.id})`).join("\n"));
+				return text(results.map((m) => `${label(m)} ${m.content} (id: ${m.id})`).join("\n"));
 			}
 			// List all
 			const all = getAllMemories(projectId);
 			if (all.length === 0) return text("No memories stored.");
-			return text(all.map((m) => `[${m.scope}/${m.topic}] ${m.content.slice(0, 80)} (id: ${m.id})`).join("\n"));
+			return text(all.map((m) => `${label(m)} ${m.content.slice(0, 80)} (id: ${m.id})`).join("\n"));
 		},
 	});
 
@@ -404,7 +447,7 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify("Usage: /remember <content>", "error");
 				return;
 			}
-			const mem = addMemory("project", projectId, "general", content);
+			const mem = addMemory("project", projectId, "general", content, "rule");
 			ctx.ui.notify(`Remembered: ${content.slice(0, 60)}… (id: ${mem.id})`, "info");
 		},
 	});
