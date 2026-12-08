@@ -310,17 +310,25 @@ async function showMemoryOverlay(ctx: ExtensionCommandContext, projectId: string
 
 export default function (pi: ExtensionAPI) {
 	let projectId = "unknown";
+	// 세션 안에서는 처음 읽은 목록을 유지한다. 다른 패널의 remember가 이 세션의 시스템 프롬프트 캐시를 깨지 않게 하고, 압축 때만 새로 읽는다.
+	let snapshot: { projectId: string; snippet: string } | undefined;
 
 	pi.on("session_start", async (_e, ctx) => {
 		projectId = await resolveProjectId(pi, ctx.cwd);
+		snapshot = undefined;
 	});
 
-	// Inject memories into system prompt each turn
-	pi.on("before_agent_start", async (event, ctx) => {
-		const all = getAllMemories(projectId);
-		if (all.length === 0) return;
-		const snippet = buildMemorySnippet(all);
-		return { systemPrompt: `${event.systemPrompt}\n\n${snippet}` };
+	pi.on("session_compact", () => {
+		snapshot = undefined;
+	});
+
+	pi.on("before_agent_start", async (event) => {
+		if (snapshot?.projectId !== projectId) {
+			const all = getAllMemories(projectId);
+			snapshot = { projectId, snippet: all.length ? buildMemorySnippet(all) : "" };
+		}
+		if (!snapshot.snippet) return;
+		return { systemPrompt: `${event.systemPrompt}\n\n${snapshot.snippet}` };
 	});
 
 	// Tool: remember
