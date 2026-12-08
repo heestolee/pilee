@@ -3886,18 +3886,13 @@ export default function (pi: ExtensionAPI) {
 			markPostCreateBootstrapConsumed(ctx, postCreate, result.state);
 		}
 		if (!result.systemNote) return undefined;
-		const shouldDisplayBootstrapNote = result.state === "failed-to-start";
+		// 진행 중일 때만 있는 안내라 시스템 프롬프트에 넣으면 나타날 때와 사라질 때 모두 provider 캐시가 깨진다.
 		return {
-			...(shouldDisplayBootstrapNote
-				? {
-					message: {
-						customType: "worktree-dependency-bootstrap",
-						content: result.systemNote,
-						display: true,
-					},
-				}
-				: {}),
-			systemPrompt: `${event.systemPrompt}\n\nWORKTREE DEPENDENCY BOOTSTRAP:\n${result.systemNote}\nDo not rerun installs manually unless the bootstrap executor/subagent failed or validation still cannot find required tools.`,
+			message: {
+				customType: "worktree-dependency-bootstrap",
+				content: `WORKTREE DEPENDENCY BOOTSTRAP:\n${result.systemNote}\nDo not rerun installs manually unless the bootstrap executor/subagent failed or validation still cannot find required tools.`,
+				display: result.state === "failed-to-start",
+			},
 		};
 	});
 
