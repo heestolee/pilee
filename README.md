@@ -254,6 +254,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 | extension | `extensions/fork-panel` | [Fork-panel handoff는 parent inbox로 들어간다](./docs/knowledge/fork-panel-parent-inbox.md)<br>[Fork-panel 위치는 작업 맥락의 일부다](./docs/knowledge/fork-panel-spatial-continuity.md)<br>[MCP stderr는 TUI 출력이 아니다](./docs/knowledge/mcp-stderr-isolation.md)<br>[종료된 포크는 transcript 주입보다 revive가 우선이다](./docs/knowledge/revive-over-transcript-recall.md)<br>[세션 식별자는 파일명이 아니라 사람이 본 이름이다](./docs/knowledge/session-identity-over-filenames.md)<br>[터미널 연동은 host adapter로 다룬다](./docs/knowledge/terminal-host-integration.md)<br>[터미널 workspace 복원은 snapshot과 host adapter를 분리한다](./docs/knowledge/terminal-workspace-restore.md)<br>[색상은 정보 위계다](./docs/knowledge/theme-information-hierarchy.md)<br>[TUI 렌더링 경계에서는 문자열을 신뢰하지 않는다](./docs/knowledge/tui-rendering-sanitization.md)<br>[작업공간 동작과 panel activation은 별도 계약이다](./docs/knowledge/workspace-action-panel-activation-contract.md)<br>[Worktree 생성은 현재 패널 대화가 source다](./docs/knowledge/worktree-creation-parent-gate.md)<br>[Worktree 세션 연속성과 식별성 원칙](./docs/knowledge/worktree-session-continuity.md) |
 | extension | `extensions/frame-studio` | [AskUserQuestion은 의사결정 게이트다](./docs/knowledge/ask-user-question-decision-gates.md)<br>[AskUserQuestion 옵션은 행동 분기를 표현한다](./docs/knowledge/ask-user-question-option-design.md)<br>[Decide는 근거와 수용한 비용을 남긴다](./docs/knowledge/decide-tradeoff-challenge.md)<br>[Embedded WebView script는 escape 경계를 보존한다](./docs/knowledge/embedded-webview-script-escape-boundary.md)<br>[Frame은 마지막에 Plan을 합성한다](./docs/knowledge/frame-plan-synthesis-continuity.md)<br>[TFT Studio는 TFT 단계를 작업 단위 UI로 묶는다](./docs/knowledge/frame-studio-interactive-decision-ui.md)<br>[Live artifact는 local preview first다](./docs/knowledge/live-artifact-preview-pattern.md)<br>[Queued command는 실행 보장이 아니다](./docs/knowledge/queued-command-prefill-boundary.md)<br>[정확한 기획 근거가 있으면 Frame은 추적 매트릭스를 만든다](./docs/knowledge/source-grounded-frame-planning.md)<br>[Task overlay는 작업 맵을 보존한다](./docs/knowledge/task-work-map-overlay.md)<br>[TFT visual은 구조 변화를 학습 가능한 그림으로 보여준다](./docs/knowledge/tft-visual-structure-renderer.md)<br>[Working Context Card는 큰 맥락을 현재 slice로 압축한다](./docs/knowledge/work-context-card-task-board.md)<br>[반복 워크플로 실패는 guard/flow로 고정한다](./docs/knowledge/workflow-guard-enforced-flow.md) |
 | extension | `extensions/frame-v2` | [Frame v2는 작업·학습 lane을 양방향으로 연결한다](./docs/knowledge/frame-v2-learning-note-pilot.md)<br>[학습노트 companion은 독립 canonical을 sidecar로 연결한다](./docs/knowledge/learning-note-companion-artifact.md) |
+| extension | `extensions/idle-compaction` | [자동 로드 컨텍스트는 최소 surface만 가진다](./docs/knowledge/context-loading-minimal-surface.md) |
 | extension | `extensions/idle-screensaver` | [Idle UI는 장식이 아니라 ambient status다](./docs/knowledge/ambient-status-surfaces.md)<br>[색상은 정보 위계다](./docs/knowledge/theme-information-hierarchy.md) |
 | extension | `extensions/interactive-shell` | [Interactive shell은 bash가 아닌 터미널 세션이다](./docs/knowledge/interactive-shell-overlay-tool.md) |
 | extension | `extensions/learning-companion` | [학습노트 companion은 독립 canonical을 sidecar로 연결한다](./docs/knowledge/learning-note-companion-artifact.md)<br>[Study Hard 엔진은 public이고 개인 publisher만 private다](./docs/knowledge/study-hard-public-engine-private-publisher.md) |
@@ -339,7 +340,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 ## Extensions
 
 <!-- PILEE_README_EXTENSIONS_START -->
-66개. 도구를 등록하지 않는 익스텐션(spinner, session-title 등)은 토큰 영향 0.
+67개. 도구를 등록하지 않는 익스텐션(spinner, session-title 등)은 토큰 영향 0.
 
 > `extensions/*`와 `scripts/knowledge.mjs`의 inventory metadata에서 생성됩니다. 변경 후 `node scripts/knowledge.mjs --graph`로 갱신합니다.
 
@@ -408,7 +409,8 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 | **auto-commit** | 명시 JSON plan 기반 commit/push 실행 도구 |
 | **tui-ask** | 터미널 overlay 질문 도구 — single/multi/text decision gate |
 | **web-access** | Tavily 웹 검색 + URL 콘텐츠 추출 + curator workflow |
-| **memory-layer** | 장기 기억 저장/검색 |
+| **memory-layer** | 장기 기억 저장/검색 — 규칙만 매 호출 포함, 작업 기록은 recall로 검색 |
+| **idle-compaction** | 응답이 끝난 뒤 컨텍스트가 50만 토큰을 넘으면 압축 |
 | **ember** | 불씨(`/ember`) — knowledge 후보 찾기/add/check/refresh friendly entrypoint |
 | **ember-ship** | `/ember-ship` — knowledge stale 해소부터 generated/history/merge까지 닫는 release train |
 | **test-refine** | `/test-refine` — 테스트 mock/fixture/assertion을 책임 경계 기준으로 다듬는 command shim |

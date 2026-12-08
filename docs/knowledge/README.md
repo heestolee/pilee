@@ -192,7 +192,7 @@ node scripts/knowledge.mjs --confirm verify-report-workflow
 | [변경 통합은 작은 단위와 검증을 요구한다](./change-integration-discipline.md) | active | high | 2026-09-08 | ff01ad9 | git, incremental, code-review, commit, revert, rollback |
 | [CI-Ship은 PR 후 검증 실패 대응 단계다](./ci-ship-failure-response-boundary.md) | active | high | 2026-06-02 | cc0bd98 | ci-ship, ci, github-actions, pull-request, failure-analysis, ship |
 | [Clean handoff는 compact와 새 세션 사이의 전환 계약이다](./clean-handoff-session-continuation.md) | active | high | 2026-06-02 | cc0bd98 | session, handoff, compact, context, archive, continue-clean |
-| [자동 로드 컨텍스트는 최소 surface만 가진다](./context-loading-minimal-surface.md) | active | high | 2026-12-08 | 2ec988f | context, agents-md, memory, system-prompt, token, autoload |
+| [자동 로드 컨텍스트는 최소 surface만 가진다](./context-loading-minimal-surface.md) | active | high | 2026-12-08 | 4b39017 | context, agents-md, memory, system-prompt, token, autoload |
 | [Decide는 근거와 수용한 비용을 남긴다](./decide-tradeoff-challenge.md) | active | high | 2026-10-08 | 93b6e0a | decide, tradeoff, challenge, frame-json, decision, tft |
 | [외부 Issue와 PR은 기여 규칙 확인과 최종 승인 뒤에 게시한다](./external-issue-preview-gate.md) | active | high | 2026-11-19 | ca8964f | jira, github, issue, pull-request, contributing, preview |
 | [최종 검증은 메인 세션을 막지 않고 병렬화한다](./final-verification-parallelization.md) | active | high | 2026-06-02 | c6cd06f | verification, ship, final-check, subagent, background, parallel |

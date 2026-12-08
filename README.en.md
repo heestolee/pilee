@@ -226,6 +226,7 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 | extension | `extensions/fork-panel` | [Fork Panel Parent Inbox](./docs/knowledge/fork-panel-parent-inbox.md)<br>[Fork Panel Spatial Continuity](./docs/knowledge/fork-panel-spatial-continuity.md)<br>[MCP Stderr Isolation](./docs/knowledge/mcp-stderr-isolation.md)<br>[Revive Over Transcript Recall](./docs/knowledge/revive-over-transcript-recall.md)<br>[Session Identity Over Filenames](./docs/knowledge/session-identity-over-filenames.md)<br>[Terminal Host Integration](./docs/knowledge/terminal-host-integration.md)<br>[Terminal Workspace Restore](./docs/knowledge/terminal-workspace-restore.md)<br>[Theme Information Hierarchy](./docs/knowledge/theme-information-hierarchy.md)<br>[TUI Rendering Sanitization](./docs/knowledge/tui-rendering-sanitization.md)<br>[Workspace Action Panel Activation Contract](./docs/knowledge/workspace-action-panel-activation-contract.md)<br>[Worktree Creation Parent Gate](./docs/knowledge/worktree-creation-parent-gate.md)<br>[Worktree Session Continuity](./docs/knowledge/worktree-session-continuity.md) |
 | extension | `extensions/frame-studio` | [Ask User Question Decision Gates](./docs/knowledge/ask-user-question-decision-gates.md)<br>[Ask User Question Option Design](./docs/knowledge/ask-user-question-option-design.md)<br>[Decide Tradeoff Challenge](./docs/knowledge/decide-tradeoff-challenge.md)<br>[Embedded Webview Script Escape Boundary](./docs/knowledge/embedded-webview-script-escape-boundary.md)<br>[Frame Plan Synthesis Continuity](./docs/knowledge/frame-plan-synthesis-continuity.md)<br>[Frame Studio Interactive Decision UI](./docs/knowledge/frame-studio-interactive-decision-ui.md)<br>[Live Artifact Preview Pattern](./docs/knowledge/live-artifact-preview-pattern.md)<br>[Queued Command Prefill Boundary](./docs/knowledge/queued-command-prefill-boundary.md)<br>[Source Grounded Frame Planning](./docs/knowledge/source-grounded-frame-planning.md)<br>[Task Work Map Overlay](./docs/knowledge/task-work-map-overlay.md)<br>[TFT Visual Structure Renderer](./docs/knowledge/tft-visual-structure-renderer.md)<br>[Working Context Card compresses large context into the current slice](./docs/knowledge/work-context-card-task-board.md)<br>[Repeated workflow failures become enforced guard flows](./docs/knowledge/workflow-guard-enforced-flow.md) |
 | extension | `extensions/frame-v2` | [Frame V2 Learning Note Pilot](./docs/knowledge/frame-v2-learning-note-pilot.md)<br>[Learning Note Companion Artifact](./docs/knowledge/learning-note-companion-artifact.md) |
+| extension | `extensions/idle-compaction` | [Context Loading Minimal Surface](./docs/knowledge/context-loading-minimal-surface.md) |
 | extension | `extensions/idle-screensaver` | [Ambient Status Surfaces](./docs/knowledge/ambient-status-surfaces.md)<br>[Theme Information Hierarchy](./docs/knowledge/theme-information-hierarchy.md) |
 | extension | `extensions/interactive-shell` | [Interactive Shell Overlay Tool](./docs/knowledge/interactive-shell-overlay-tool.md) |
 | extension | `extensions/learning-companion` | [Learning Note Companion Artifact](./docs/knowledge/learning-note-companion-artifact.md)<br>[Study Hard Public Engine Private Publisher](./docs/knowledge/study-hard-public-engine-private-publisher.md) |
@@ -311,7 +312,7 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 ## Extensions
 
 <!-- PILEE_README_EXTENSIONS_START -->
-66 extensions. Extensions that do not register tools, such as spinner or session-title, add no tool-schema token cost.
+67 extensions. Extensions that do not register tools, such as spinner or session-title, add no tool-schema token cost.
 
 > Generated from `extensions/*` plus inventory metadata in `scripts/knowledge.mjs`; refresh with `node scripts/knowledge.mjs --graph`.
 
@@ -380,7 +381,8 @@ The linked knowledge docs are currently Korean. This English README keeps the sa
 | **auto-commit** | Executes commit/push from an explicit JSON plan |
 | **tui-ask** | Terminal overlay question tool for single/multi/text decision gates |
 | **web-access** | Tavily web search, URL extraction, and curator workflow |
-| **memory-layer** | Long-term memory save/search |
+| **memory-layer** | Long-term memory save/search; rules load every call, work records are found via recall |
+| **idle-compaction** | Compacts after a run settles once context exceeds 500k tokens |
 | **ember** | Friendly entrypoint for knowledge collect/add/check/refresh |
 | **ember-ship** | Knowledge maintenance release train from stale resolution to generated/history sync and merge |
 | **test-refine** | `/test-refine` command shim for refining test mocks, fixtures, and assertions by responsibility boundary |
