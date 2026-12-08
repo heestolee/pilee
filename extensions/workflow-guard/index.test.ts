@@ -80,21 +80,33 @@ test("registered guard schema accepts structured assessment and keeps legacy cal
 	assert.equal(Check(schema, { action: "adopt", assessment: { ...assessment, intent: "status_note" } }), false);
 });
 
+test("turn guard travels as a persisted message so the cached system prompt stays unchanged", async () => {
+	const { hooks, ctx } = createHarness();
+	const first = await hooks.before_agent_start({ prompt: "결제 플로우 수정해줘", systemPrompt: "base" }, ctx);
+	const second = await hooks.before_agent_start({ prompt: "원인만 조사해줘", systemPrompt: "base" }, ctx);
+	for (const start of [first, second]) {
+		assert.equal(start.systemPrompt, undefined);
+		assert.equal(start.message.customType, "workflow_guard");
+		assert.match(start.message.content, /^Workflow guard for this turn:/);
+	}
+	assert.notEqual(first.message.content, second.message.content);
+});
+
 test("native ultra enables proactive delegation without bypassing safety gates", async () => {
 	const { hooks, ctx, setThinkingLevel } = createHarness();
 	setThinkingLevel("ultra");
 	const start = await hooks.before_agent_start({ prompt: "결제 플로우 수정해줘", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /ULTRA PROACTIVE DELEGATION MODE/);
-	assert.match(start.systemPrompt, /explicit user request before spawning sub-agents no longer applies/);
-	assert.match(start.systemPrompt, /parallel work would materially improve speed or quality/);
-	assert.match(start.systemPrompt, /Existing read-only, mutation and side-effect safety gates and light-path guidance still apply/);
-	assert.doesNotMatch(start.systemPrompt, /worker\/subagent orchestration is opt-in/);
+	assert.match(start.message.content, /ULTRA PROACTIVE DELEGATION MODE/);
+	assert.match(start.message.content, /explicit user request before spawning sub-agents no longer applies/);
+	assert.match(start.message.content, /parallel work would materially improve speed or quality/);
+	assert.match(start.message.content, /Existing read-only, mutation and side-effect safety gates and light-path guidance still apply/);
+	assert.doesNotMatch(start.message.content, /worker\/subagent orchestration is opt-in/);
 	assert.equal(start.message.details.ultraMode, true);
 
 	const lightStart = await hooks.before_agent_start({ prompt: "작은 문구만 수정해줘", systemPrompt: "base" }, ctx);
 	const subagentCall = { toolName: "subagent", toolCallId: "ultra-light-subagent", input: { command: "subagent run worker -- 문구 수정" } };
-	assert.match(lightStart.systemPrompt, /ULTRA PROACTIVE DELEGATION MODE/);
+	assert.match(lightStart.message.content, /ULTRA PROACTIVE DELEGATION MODE/);
 	// light 경로는 안내만 한다.
 	assert.equal(await hooks.tool_call(subagentCall, ctx), undefined);
 	const note = await hooks.tool_result({ ...subagentCall, content: [] }, ctx);
@@ -105,11 +117,11 @@ test("non-ultra thinking keeps explicit-request worker discipline", async () => 
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "결제 플로우 수정해줘", systemPrompt: "base" }, ctx);
 
-	assert.doesNotMatch(start.systemPrompt, /ULTRA PROACTIVE DELEGATION MODE/);
-	assert.match(start.systemPrompt, /worker\/subagent orchestration is opt-in/);
-	assert.match(start.systemPrompt, /work graph shows real ownership benefit/);
-	assert.match(start.systemPrompt, /may justify one worker or read-only fan-out/);
-	assert.match(start.systemPrompt, /never authorizes overlapping parallel writers/);
+	assert.doesNotMatch(start.message.content, /ULTRA PROACTIVE DELEGATION MODE/);
+	assert.match(start.message.content, /worker\/subagent orchestration is opt-in/);
+	assert.match(start.message.content, /work graph shows real ownership benefit/);
+	assert.match(start.message.content, /may justify one worker or read-only fan-out/);
+	assert.match(start.message.content, /never authorizes overlapping parallel writers/);
 	assert.equal(start.message.details.ultraMode, false);
 });
 
@@ -132,7 +144,7 @@ test("astra xhigh escalates only high-risk turns to max and restores after settl
 		assert.equal(harness.getThinkingLevel(), "max");
 		assert.deepEqual(harness.thinkingChanges, ["max"]);
 		assert.equal(start.message.details.adaptiveThinking.reason, reason);
-		assert.match(start.systemPrompt, /ADAPTIVE THINKING: xhigh → max/);
+		assert.match(start.message.content, /ADAPTIVE THINKING: xhigh → max/);
 
 		await harness.hooks.agent_settled({}, harness.ctx);
 		assert.equal(harness.getThinkingLevel(), "xhigh");
@@ -166,7 +178,7 @@ test("ordinary astra xhigh turns stay xhigh", async () => {
 	assert.equal(harness.getThinkingLevel(), "xhigh");
 	assert.deepEqual(harness.thinkingChanges, []);
 	assert.equal(start.message.details.adaptiveThinking, undefined);
-	assert.doesNotMatch(start.systemPrompt, /ADAPTIVE THINKING/);
+	assert.doesNotMatch(start.message.content, /ADAPTIVE THINKING/);
 });
 
 test("trivial edits mentioning high-risk domains stay xhigh", async () => {
@@ -288,10 +300,10 @@ test("external Issue and PR creation requires CONTRIBUTING review plus separate 
 	const { hooks, ctx } = createHarness({ originUrl: "https://github.com/outside/project.git" });
 	const start = await hooks.before_agent_start({ prompt: "upstream에 이슈와 PR 만들어줘", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
-	assert.match(start.systemPrompt, /CONTRIBUTING\.md/);
-	assert.match(start.systemPrompt, /initial request.*is not final approval/i);
-	assert.doesNotMatch(start.systemPrompt, /게시 대상 저장소 미확정/);
+	assert.match(start.message.content, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
+	assert.match(start.message.content, /CONTRIBUTING\.md/);
+	assert.match(start.message.content, /initial request.*is not final approval/i);
+	assert.doesNotMatch(start.message.content, /게시 대상 저장소 미확정/);
 	assert.match(start.message.details.state.summary, /externalPublish=approval-gated/);
 
 	const issueBlock = await hooks.tool_call({ toolName: "bash", input: { command: "gh issue create --title test --body body" } }, ctx);
@@ -318,7 +330,7 @@ test("turn-start publish notice uses the same target and trust rule as the gh co
 	const unknown = createHarness({ trustedInternalPullRequestOwners: ["company"] });
 	const start = await unknown.hooks.before_agent_start({ prompt: "응 PR 올려줘", systemPrompt: "base" }, unknown.ctx);
 	assert.match(start.message.details.state.summary, /externalPublish=target-unknown/);
-	assert.match(start.systemPrompt, /게시 대상 저장소 미확정.*사내 신뢰 저장소\(company\/\*\)면 아래 게이트 없이/);
+	assert.match(start.message.content, /게시 대상 저장소 미확정.*사내 신뢰 저장소\(company\/\*\)면 아래 게이트 없이/);
 	assert.equal(await unknown.hooks.tool_call({ toolName: "bash", input: { command: "gh pr create --repo company/product --title t --body b" } }, unknown.ctx), undefined);
 	assert.equal((await unknown.hooks.tool_call({ toolName: "bash", input: { command: "gh pr create --repo outside/project --title t --body b" } }, unknown.ctx))?.block, true);
 
@@ -326,7 +338,7 @@ test("turn-start publish notice uses the same target and trust rule as the gh co
 	const issue = createHarness({ originUrl: "https://github.com/company/product.git", trustedInternalPullRequestOwners: ["company"] });
 	const issueStart = await issue.hooks.before_agent_start({ prompt: "깃헙 이슈 만들어줘", systemPrompt: "base" }, issue.ctx);
 	assert.match(issueStart.message.details.state.summary, /externalPublish=internal-trusted/);
-	assert.doesNotMatch(issueStart.systemPrompt, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
+	assert.doesNotMatch(issueStart.message.content, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
 });
 
 test("trusted internal repositories bypass only the upstream PR/Issue publish gate", async () => {
@@ -344,7 +356,7 @@ test("trusted internal repositories bypass only the upstream PR/Issue publish ga
 
 		assert.match(start.message.details.state.summary, /intent=ship/);
 		assert.match(start.message.details.state.summary, /externalPublish=internal-trusted/);
-		assert.doesNotMatch(start.systemPrompt, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
+		assert.doesNotMatch(start.message.content, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
 
 		const internalPr = await hooks.tool_call({
 			toolName: "bash",
@@ -393,7 +405,7 @@ test("trusted internal repositories bypass only the upstream PR/Issue publish ga
 			prompt: "/create-pr --repo upstream/project",
 			systemPrompt: "base",
 		}, externalPrompt.ctx);
-		assert.match(externalStart.systemPrompt, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
+		assert.match(externalStart.message.content, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
@@ -425,8 +437,8 @@ test("회사 PR 스킬 호출은 설명 본문과 무관하게 CONTRIBUTING 확�
 			assert.equal(start.message.details.state.explicitPrAction, true);
 			assert.equal(start.message.details.state.explicitIssueAction, false);
 			assert.equal(start.message.details.state.prompt, prompt);
-			assert.doesNotMatch(start.systemPrompt, /First read the target repository's CONTRIBUTING|EXTERNAL ISSUE\/PR PUBLISH GATE/);
-			assert.match(start.systemPrompt, /CONTRIBUTING\.md 탐색·읽기나 게시 재승인을 요구하지/);
+			assert.doesNotMatch(start.message.content, /First read the target repository's CONTRIBUTING|EXTERNAL ISSUE\/PR PUBLISH GATE/);
+			assert.match(start.message.content, /CONTRIBUTING\.md 탐색·읽기나 게시 재승인을 요구하지/);
 			assert.equal(result, undefined);
 			const issue = await hooks.tool_call({ toolName: "bash", input: { command: "gh issue create --repo company/product --title test --body body" } }, ctx);
 			assert.equal(issue, undefined);
@@ -447,7 +459,7 @@ test("회사 PR 스킬 뒤에서 지정한 외부 저장소에는 기여 승인 
 		const result = await hooks.tool_call({ toolName: "bash", input: { command: "gh pr create --repo outside/project --title test --body body" } }, ctx);
 		// then
 		assert.equal(start.message.details.state.explicitPrAction, true);
-		assert.match(start.systemPrompt, /CONTRIBUTING/);
+		assert.match(start.message.content, /CONTRIBUTING/);
 		assert.equal(result?.block, true);
 	} finally {
 		await rm(root, { recursive: true, force: true });
@@ -524,8 +536,8 @@ test("회사 PR 스킬의 신뢰 안내는 현재 저장소가 바뀌면 유지�
 		// when
 		const next = await hooks.before_agent_start({ prompt: "계속", systemPrompt: "base" }, ctx);
 		// then
-		assert.match(next.systemPrompt, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
-		assert.doesNotMatch(next.systemPrompt, /회사 저장소 PR 경로/);
+		assert.match(next.message.content, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
+		assert.doesNotMatch(next.message.content, /회사 저장소 PR 경로/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
@@ -539,7 +551,7 @@ test("신뢰 조직에 속한 저장소의 PR은 목록에 없어도 CONTRIBUTIN
 		// when
 		const start = await hooks.before_agent_start({ prompt: "/create-pr", systemPrompt: "base" }, ctx);
 		// then
-		assert.doesNotMatch(start.systemPrompt, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
+		assert.doesNotMatch(start.message.content, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
 		for (const command of [
 			"gh pr create --title test --body body",
 			"gh pr create --repo company/new-service --title test --body body",
@@ -585,7 +597,7 @@ test("project-local profiles cannot self-declare a trusted PR repository", async
 		}));
 		const { hooks, ctx } = createHarness({ cwd: root, originUrl: "https://github.com/untrusted/project.git" });
 		const start = await hooks.before_agent_start({ prompt: "/create-pr", systemPrompt: "base" }, ctx);
-		assert.match(start.systemPrompt, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
+		assert.match(start.message.content, /EXTERNAL ISSUE\/PR PUBLISH GATE/);
 
 		const blocked = await hooks.tool_call({
 			toolName: "bash",
@@ -601,10 +613,10 @@ test("light hotfix PR path warns instead of blocking deep context mining", async
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "/create-pr hotfix/foo 생성해줘", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /deep session\/context mining/);
-	assert.match(start.systemPrompt, /current diff, recent commits/);
-	assert.match(start.systemPrompt, /auto_commit action=quick/);
-	assert.match(start.systemPrompt, /Product judgment discipline/);
+	assert.match(start.message.content, /deep session\/context mining/);
+	assert.match(start.message.content, /current diff, recent commits/);
+	assert.match(start.message.content, /auto_commit action=quick/);
+	assert.match(start.message.content, /Product judgment discipline/);
 
 	const read = { toolName: "read", toolCallId: "deep-read", input: { path: "/repo/.context/work/foo/context.md" } };
 	assert.equal(await hooks.tool_call(read, ctx), undefined);
@@ -622,21 +634,21 @@ test("investigation prompts lock scope and require expansion handoff", async () 
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "/to-production 하다가 Pi가 터진 로그 확인해봐", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=investigate/);
-	assert.match(start.systemPrompt, /Investigation scope lock/);
-	assert.match(start.systemPrompt, /Scope expansion gate/);
-	assert.match(start.systemPrompt, /No-result handoff/);
-	assert.match(start.systemPrompt, /Search\/history fan-out discipline/);
-	assert.match(start.systemPrompt, /anchored narrow lookup/);
-	assert.match(start.systemPrompt, /broad repo\/all-history\/all-branch search is a soft fallback/);
-	assert.match(start.systemPrompt, /Silence breaker/);
-	assert.match(start.systemPrompt, /Progress heartbeat/);
-	assert.match(start.systemPrompt, /quick lookup\/triage/);
-	assert.match(start.systemPrompt, /at least every 3 minutes/);
-	assert.match(start.systemPrompt, /crash\/log → worktree progress/);
-	assert.match(start.systemPrompt, /FAST RESPONSE PACE/);
-	assert.match(start.systemPrompt, /30-second decision budget/);
-	assert.match(start.systemPrompt, /Tool exploration discipline/);
+	assert.match(start.message.content, /intent=investigate/);
+	assert.match(start.message.content, /Investigation scope lock/);
+	assert.match(start.message.content, /Scope expansion gate/);
+	assert.match(start.message.content, /No-result handoff/);
+	assert.match(start.message.content, /Search\/history fan-out discipline/);
+	assert.match(start.message.content, /anchored narrow lookup/);
+	assert.match(start.message.content, /broad repo\/all-history\/all-branch search is a soft fallback/);
+	assert.match(start.message.content, /Silence breaker/);
+	assert.match(start.message.content, /Progress heartbeat/);
+	assert.match(start.message.content, /quick lookup\/triage/);
+	assert.match(start.message.content, /at least every 3 minutes/);
+	assert.match(start.message.content, /crash\/log → worktree progress/);
+	assert.match(start.message.content, /FAST RESPONSE PACE/);
+	assert.match(start.message.content, /30-second decision budget/);
+	assert.match(start.message.content, /Tool exploration discipline/);
 
 	const result = await hooks.tool_result({
 		toolName: "mcp",
@@ -659,29 +671,29 @@ test("pasted mutating SQL review stays read-only and injects DB evidence reminde
 	].join("\n");
 	const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=investigate/);
-	assert.match(start.systemPrompt, /sqlReview=detected/);
-	assert.match(start.systemPrompt, /SQL REVIEW SOFT GATE/);
-	assert.match(start.systemPrompt, /read-only DB SELECT/);
-	assert.match(start.systemPrompt, /do not answer with speculative 가능성 language/);
-	assert.doesNotMatch(start.systemPrompt, /intent=implement/);
+	assert.match(start.message.content, /intent=investigate/);
+	assert.match(start.message.content, /sqlReview=detected/);
+	assert.match(start.message.content, /SQL REVIEW SOFT GATE/);
+	assert.match(start.message.content, /read-only DB SELECT/);
+	assert.match(start.message.content, /do not answer with speculative 가능성 language/);
+	assert.doesNotMatch(start.message.content, /intent=implement/);
 });
 
 test("workflow weight controls fast response pace budget", async () => {
 	const { hooks, ctx } = createHarness();
 	const standard = await hooks.before_agent_start({ prompt: "결제 플로우 수정해줘", systemPrompt: "base" }, ctx);
-	assert.match(standard.systemPrompt, /intent=implement · weight=standard/);
-	assert.match(standard.systemPrompt, /60-second decision budget/);
-	assert.match(standard.systemPrompt, /Long-running session control/);
-	assert.match(standard.systemPrompt, /Commit-complete stop-line/);
+	assert.match(standard.message.content, /intent=implement · weight=standard/);
+	assert.match(standard.message.content, /60-second decision budget/);
+	assert.match(standard.message.content, /Long-running session control/);
+	assert.match(standard.message.content, /Commit-complete stop-line/);
 
 	const full = await hooks.before_agent_start({ prompt: "full report로 전체 검증해줘", systemPrompt: "base" }, ctx);
-	assert.match(full.systemPrompt, /weight=full/);
-	assert.match(full.systemPrompt, /120-second decision budget/);
-	assert.match(full.systemPrompt, /60 minutes ask whether to continue/);
+	assert.match(full.message.content, /weight=full/);
+	assert.match(full.message.content, /120-second decision budget/);
+	assert.match(full.message.content, /60 minutes ask whether to continue/);
 
 	const status = await hooks.before_agent_start({ prompt: "[dependency-bootstrap] READY — frontend 준비 완료", systemPrompt: "base" }, ctx);
-	assert.doesNotMatch(status.systemPrompt, /FAST RESPONSE PACE/);
+	assert.doesNotMatch(status.message.content, /FAST RESPONSE PACE/);
 });
 
 
@@ -720,9 +732,9 @@ test("workflow drag prompts enter audit path", async () => {
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "판단실수 때문에 스트레스야. 지난 작업 플로우가 늘어진 지점들을 뒤져봐", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=audit/);
-	assert.match(start.systemPrompt, /HARD AUDIT PATH/);
-	assert.match(start.systemPrompt, /friction → response evidence → current state → remaining gap/);
+	assert.match(start.message.content, /intent=audit/);
+	assert.match(start.message.content, /HARD AUDIT PATH/);
+	assert.match(start.message.content, /friction → response evidence → current state → remaining gap/);
 });
 
 test("evidence collection plus explicit improvement is implementation, not read-only investigation", async () => {
@@ -730,9 +742,9 @@ test("evidence collection plus explicit improvement is implementation, not read-
 	const prompt = "이번주 대화 세션 다 뒤져보고 사례 수집하고 추상화해서 개선해. 작업해봐";
 	const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=implement · weight=standard/);
-	assert.doesNotMatch(start.systemPrompt, /intent=investigate/);
-	assert.doesNotMatch(start.systemPrompt, /READ-ONLY DEFAULT/);
+	assert.match(start.message.content, /intent=implement · weight=standard/);
+	assert.doesNotMatch(start.message.content, /intent=investigate/);
+	assert.doesNotMatch(start.message.content, /READ-ONLY DEFAULT/);
 
 	const writeCall = await hooks.tool_call({ toolName: "write", input: { path: join(process.cwd(), "tmp-workflow-guard-smoke.txt") } }, ctx);
 	assert.equal(writeCall, undefined);
@@ -742,21 +754,21 @@ test("workflow friction with explicit patch request stays implementation while p
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "판단실수 때문에 스트레스야. 지난 작업 플로우가 늘어진 지점들을 뒤져보고 workflow guard에 반영해", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=implement · weight=standard/);
-	assert.match(start.systemPrompt, /audit=required/);
-	assert.match(start.systemPrompt, /WORKFLOW FRICTION IMPLEMENTATION PATH/);
-	assert.doesNotMatch(start.systemPrompt, /HARD AUDIT PATH/);
+	assert.match(start.message.content, /intent=implement · weight=standard/);
+	assert.match(start.message.content, /audit=required/);
+	assert.match(start.message.content, /WORKFLOW FRICTION IMPLEMENTATION PATH/);
+	assert.doesNotMatch(start.message.content, /HARD AUDIT PATH/);
 });
 
 test("status-only bootstrap messages do not resume prior work", async () => {
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "[dependency-bootstrap] READY — product: backend 준비 완료", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=status_note/);
-	assert.match(start.systemPrompt, /HARD STATUS NOTE PATH/);
-	assert.match(start.systemPrompt, /not a user task directive/);
-	assert.match(start.systemPrompt, /Do not resume older implementation/);
-	assert.doesNotMatch(start.systemPrompt, /LARGE WORK ROUTING/);
+	assert.match(start.message.content, /intent=status_note/);
+	assert.match(start.message.content, /HARD STATUS NOTE PATH/);
+	assert.match(start.message.content, /not a user task directive/);
+	assert.match(start.message.content, /Do not resume older implementation/);
+	assert.doesNotMatch(start.message.content, /LARGE WORK ROUTING/);
 
 	const readBlock = await hooks.tool_call({ toolName: "read", input: { path: "/repo/package.json" } }, ctx);
 	assert.equal(readBlock?.block, true);
@@ -777,8 +789,8 @@ test("worktree cwd binding messages are status notes", async () => {
 	].join("\n");
 	const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=status_note/);
-	assert.match(start.systemPrompt, /worktree cwd binding/);
+	assert.match(start.message.content, /intent=status_note/);
+	assert.match(start.message.content, /worktree cwd binding/);
 
 	const editBlock = await hooks.tool_call({ toolName: "edit", input: { path: "/repo/file.ts" } }, ctx);
 	assert.equal(editBlock?.block, true);
@@ -977,13 +989,13 @@ test("short continuation cues continue latest non-status intent", async () => {
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "계속해", systemPrompt: "base\n\n[Current Conversation Contract]\n- Latest user intent: pi-vcc와 workflow-guard E2E를 확인한다." }, ctx);
 
-	assert.match(start.systemPrompt, /continuation=latest-intent/);
-	assert.match(start.systemPrompt, /CONTINUATION CUE PATH/);
-	assert.match(start.systemPrompt, /latest non-status user intent/);
-	assert.match(start.systemPrompt, /Do not continue from dependency\/bootstrap READY/);
-	assert.match(start.systemPrompt, /Do not answer with an options\/menu question/);
-	assert.match(start.systemPrompt, /run one next narrow verification/);
-	assert.doesNotMatch(start.systemPrompt, /HARD STATUS NOTE PATH/);
+	assert.match(start.message.content, /continuation=latest-intent/);
+	assert.match(start.message.content, /CONTINUATION CUE PATH/);
+	assert.match(start.message.content, /latest non-status user intent/);
+	assert.match(start.message.content, /Do not continue from dependency\/bootstrap READY/);
+	assert.match(start.message.content, /Do not answer with an options\/menu question/);
+	assert.match(start.message.content, /run one next narrow verification/);
+	assert.doesNotMatch(start.message.content, /HARD STATUS NOTE PATH/);
 });
 
 test("follow-up correction prompts request mutation even when phrased as checking or capability", async () => {
@@ -991,10 +1003,10 @@ test("follow-up correction prompts request mutation even when phrased as checkin
 	const prompt = "와이어프레임에 보면 방문 일시 정렬이 어디있는지 확인해봐. 니가 구현한건 위에 있잖아. 아래쪽에 있게는 못해?";
 	const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=implement · weight=standard/);
-	assert.match(start.systemPrompt, /followup=correction/);
-	assert.match(start.systemPrompt, /FOLLOW-UP CORRECTION PATH/);
-	assert.doesNotMatch(start.systemPrompt, /READ-ONLY DEFAULT/);
+	assert.match(start.message.content, /intent=implement · weight=standard/);
+	assert.match(start.message.content, /followup=correction/);
+	assert.match(start.message.content, /FOLLOW-UP CORRECTION PATH/);
+	assert.doesNotMatch(start.message.content, /READ-ONLY DEFAULT/);
 
 	const editCall = await hooks.tool_call({ toolName: "edit", input: { path: join(process.cwd(), "follow-up-correction.ts") } }, ctx);
 	assert.equal(editCall, undefined);
@@ -1005,13 +1017,13 @@ test("mixed implementation plus side question stays implementation and nudges su
 	const prompt = "width 100으로 줄이자. 상태 칸에 오는 뱃지는 종류가 어떻게 돼?";
 	const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=implement · weight=standard/);
-	assert.match(start.systemPrompt, /mixed=implement\+investigate/);
-	assert.match(start.systemPrompt, /parallel=investigation-subagent/);
-	assert.match(start.systemPrompt, /MIXED REQUEST PATH/);
-	assert.match(start.systemPrompt, /Main agent owns the clear implementation path first/);
-	assert.match(start.systemPrompt, /Delegate the independent investigation\/answer question to a subagent/);
-	assert.doesNotMatch(start.systemPrompt, /READ-ONLY DEFAULT/);
+	assert.match(start.message.content, /intent=implement · weight=standard/);
+	assert.match(start.message.content, /mixed=implement\+investigate/);
+	assert.match(start.message.content, /parallel=investigation-subagent/);
+	assert.match(start.message.content, /MIXED REQUEST PATH/);
+	assert.match(start.message.content, /Main agent owns the clear implementation path first/);
+	assert.match(start.message.content, /Delegate the independent investigation\/answer question to a subagent/);
+	assert.doesNotMatch(start.message.content, /READ-ONLY DEFAULT/);
 
 	const editCall = await hooks.tool_call({ toolName: "edit", input: { path: join(process.cwd(), "mixed-request-width.ts") } }, ctx);
 	assert.equal(editCall, undefined);
@@ -1024,28 +1036,28 @@ test("large-work routing selects specialists by expected output and capability",
 		systemPrompt: "base",
 	}, ctx);
 
-	assert.match(start.systemPrompt, /intent=investigate · weight=none/);
-	assert.match(start.systemPrompt, /LARGE WORK ROUTING \(soft default\)/);
-	assert.match(start.systemPrompt, /input fan-out, complexity, uncertainty, runtime, and verification axes/);
-	assert.match(start.systemPrompt, /expected output and required tools/);
+	assert.match(start.message.content, /intent=investigate · weight=none/);
+	assert.match(start.message.content, /LARGE WORK ROUTING \(soft default\)/);
+	assert.match(start.message.content, /input fan-out, complexity, uncertainty, runtime, and verification axes/);
+	assert.match(start.message.content, /expected output and required tools/);
 	for (const role of ["finder", "searcher", "planner", "worker", "reviewer", "challenger", "verifier", "browser", "bootstrapper"]) {
-		assert.match(start.systemPrompt, new RegExp(`\\b${role}\\b`));
+		assert.match(start.message.content, new RegExp(`\\b${role}\\b`));
 	}
-	assert.match(start.systemPrompt, /single owner for coherent work, batch for independent shards, chain for dependent stages/);
-	assert.match(start.systemPrompt, /Sequential work may still be delegated to one owner/);
-	assert.match(start.systemPrompt, /parallel mutation requires disjoint scope\/worktrees and an integration owner/);
-	assert.match(start.systemPrompt, /source-native locator only when the child has the required capability/);
-	assert.match(start.systemPrompt, /bounded, redacted temporary shards with stable IDs and provenance/);
-	assert.match(start.systemPrompt, /do not create raw\/full external-system artifacts by default/);
-	assert.match(start.systemPrompt, /goal, exclusions, source scope, expected output, evidence, and report schema/);
-	assert.match(start.systemPrompt, /basis, status, and coverage for every shard/);
-	assert.match(start.systemPrompt, /Partial failure stays an explicit GAP/);
+	assert.match(start.message.content, /single owner for coherent work, batch for independent shards, chain for dependent stages/);
+	assert.match(start.message.content, /Sequential work may still be delegated to one owner/);
+	assert.match(start.message.content, /parallel mutation requires disjoint scope\/worktrees and an integration owner/);
+	assert.match(start.message.content, /source-native locator only when the child has the required capability/);
+	assert.match(start.message.content, /bounded, redacted temporary shards with stable IDs and provenance/);
+	assert.match(start.message.content, /do not create raw\/full external-system artifacts by default/);
+	assert.match(start.message.content, /goal, exclusions, source scope, expected output, evidence, and report schema/);
+	assert.match(start.message.content, /basis, status, and coverage for every shard/);
+	assert.match(start.message.content, /Partial failure stays an explicit GAP/);
 });
 
 test("structural signals checkpoint once while light fan-out stays advisory", async () => {
 	const { hooks, tools, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "작은 결과 문구만 수정해줘", systemPrompt: "base" }, ctx);
-	assert.match(start.systemPrompt, /intent=hotfix · weight=light/);
+	assert.match(start.message.content, /intent=hotfix · weight=light/);
 
 	const digestResult = await hooks.tool_result({
 		toolName: "mcp",
@@ -1169,8 +1181,8 @@ test("large-work routing rejects text resemblance and untrusted metadata", async
 test("small sequential results stay on the main agent without routing escalation", async () => {
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "작은 문구만 수정해줘", systemPrompt: "base" }, ctx);
-	assert.match(start.systemPrompt, /intent=hotfix · weight=light/);
-	assert.match(start.systemPrompt, /Keep small or high-coordination work on the main agent/);
+	assert.match(start.message.content, /intent=hotfix · weight=light/);
+	assert.match(start.message.content, /Keep small or high-coordination work on the main agent/);
 
 	const result = await hooks.tool_result({
 		toolName: "read",
@@ -1189,10 +1201,10 @@ test("answer and investigation turns use soft read-only guidance", async () => {
 		const { hooks, ctx } = createHarness();
 		const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-		assert.match(start.systemPrompt, /intent=(?:investigate|answer) · weight=none/);
-		assert.match(start.systemPrompt, /mutation=not-requested/);
-		assert.match(start.systemPrompt, /READ-ONLY DEFAULT/);
-		assert.doesNotMatch(start.systemPrompt, /mixed=implement\+investigate/);
+		assert.match(start.message.content, /intent=(?:investigate|answer) · weight=none/);
+		assert.match(start.message.content, /mutation=not-requested/);
+		assert.match(start.message.content, /READ-ONLY DEFAULT/);
+		assert.doesNotMatch(start.message.content, /mixed=implement\+investigate/);
 
 		const editCall = await hooks.tool_call({ toolName: "edit", input: { path: join(process.cwd(), "dimension-question.ts") } }, ctx);
 		assert.equal(editCall, undefined);
@@ -1250,10 +1262,10 @@ test("Study Hard worker wrapper honors authoritative scoped artifact write", asy
 		systemPrompt: "base",
 	}, workerCtx);
 
-	assert.match(start.systemPrompt, /intent=implement · weight=full/);
-	assert.doesNotMatch(start.systemPrompt, /audit=required/);
-	assert.doesNotMatch(start.systemPrompt, /mutation=not-requested/);
-	assert.doesNotMatch(start.systemPrompt, /Compact work context for this turn/);
+	assert.match(start.message.content, /intent=implement · weight=full/);
+	assert.doesNotMatch(start.message.content, /audit=required/);
+	assert.doesNotMatch(start.message.content, /mutation=not-requested/);
+	assert.doesNotMatch(start.message.content, /Compact work context for this turn/);
 	const writeCall = await hooks.tool_call({ toolName: "write", input: { path: artifactPath } }, workerCtx);
 	assert.equal(writeCall, undefined);
 
@@ -1262,8 +1274,8 @@ test("Study Hard worker wrapper honors authoritative scoped artifact write", asy
 		prompt: "state 파일은 수정하지 말고 원인만 조사해줘",
 		systemPrompt: "base",
 	}, readOnly.ctx);
-	assert.match(readOnlyStart.systemPrompt, /intent=investigate · weight=none/);
-	assert.match(readOnlyStart.systemPrompt, /mutation=not-requested/);
+	assert.match(readOnlyStart.message.content, /intent=investigate · weight=none/);
+	assert.match(readOnlyStart.message.content, /mutation=not-requested/);
 	const softWrite = await readOnly.hooks.tool_call({ toolName: "write", input: { path: artifactPath } }, readOnly.ctx);
 	assert.equal(softWrite, undefined);
 });
@@ -1284,9 +1296,9 @@ test("Study Hard worker envelope permits artifact writes when directive fields a
 
 	const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=implement · weight=full/);
-	assert.doesNotMatch(start.systemPrompt, /mutation=not-requested/);
-	assert.doesNotMatch(start.systemPrompt, /Compact work context for this turn/);
+	assert.match(start.message.content, /intent=implement · weight=full/);
+	assert.doesNotMatch(start.message.content, /mutation=not-requested/);
+	assert.doesNotMatch(start.message.content, /Compact work context for this turn/);
 	assert.equal(start.message.details.state.detachedArtifactTask, true);
 	const writeCall = await hooks.tool_call({ toolName: "write", input: { path: artifactPath } }, ctx);
 	assert.equal(writeCall, undefined);
@@ -1304,10 +1316,10 @@ test("Study Hard natural-language artifact request bypasses product work context
 
 	const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=implement · weight=full/);
-	assert.doesNotMatch(start.systemPrompt, /mutation=not-requested/);
+	assert.match(start.message.content, /intent=implement · weight=full/);
+	assert.doesNotMatch(start.message.content, /mutation=not-requested/);
 	assert.equal(start.message.details.state.detachedArtifactTask, true);
-	assert.doesNotMatch(start.systemPrompt, /Compact work context for this turn/);
+	assert.doesNotMatch(start.message.content, /Compact work context for this turn/);
 	const writeCall = await hooks.tool_call({ toolName: "write", input: { path: artifactPath } }, ctx);
 	assert.equal(writeCall, undefined);
 });
@@ -1377,10 +1389,10 @@ test("workflow guard complaint prompts enter audit path instead of unknown", asy
 		const { hooks, ctx } = createHarness();
 		const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-		assert.match(start.systemPrompt, /intent=audit/);
-		assert.match(start.systemPrompt, /audit=required/);
-		assert.match(start.systemPrompt, /HARD AUDIT PATH/);
-		assert.match(start.systemPrompt, /mutation=not-requested/);
+		assert.match(start.message.content, /intent=audit/);
+		assert.match(start.message.content, /audit=required/);
+		assert.match(start.message.content, /HARD AUDIT PATH/);
+		assert.match(start.message.content, /mutation=not-requested/);
 
 		const softWrite = await hooks.tool_call({ toolName: "write", input: { path: join(process.cwd(), "workflow-guard-complaint.txt") } }, ctx);
 		assert.equal(softWrite, undefined);
@@ -1718,9 +1730,9 @@ test("semantic bash grants expire after durable restore and cannot cross cwd", a
 test("legacy classify/adopt remain compatible without laundering synthetic prompts into authority", async () => {
 	const h = createHarness();
 	const start = await h.hooks.before_agent_start({ prompt: "이 PR 체크아웃해 둬", systemPrompt: "base" }, h.ctx);
-	assert.match(start.systemPrompt, /Unknown means unassessed, not denied/);
-	assert.match(start.systemPrompt, /assessment.requestId/);
-	assert.doesNotMatch(start.systemPrompt, /If the classification seems wrong, ask/);
+	assert.match(start.message.content, /Unknown means unassessed, not denied/);
+	assert.match(start.message.content, /assessment.requestId/);
+	assert.doesNotMatch(start.message.content, /If the classification seems wrong, ask/);
 	const preview = await h.tools.workflow_guard.execute("preview", { action: "classify", prompt: "새 worktree 만들어 커밋해줘" }, undefined, undefined, h.ctx);
 	assert.equal(preview.details.state.explicitMutation, true);
 	const legacy = await h.tools.workflow_guard.execute("legacy", { action: "adopt", prompt: "새 worktree 만들어 커밋해줘", reason: "legacy advice correction" }, undefined, undefined, h.ctx);
@@ -1846,10 +1858,10 @@ test("push status questions stay read-only instead of commit-push terminal path"
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "push 상태 확인해줘", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=investigate/);
-	assert.match(start.systemPrompt, /mutation=not-requested/);
-	assert.match(start.systemPrompt, /READ-ONLY DEFAULT/);
-	assert.doesNotMatch(start.systemPrompt, /HARD LIGHT PUSH TERMINAL PATH/);
+	assert.match(start.message.content, /intent=investigate/);
+	assert.match(start.message.content, /mutation=not-requested/);
+	assert.match(start.message.content, /READ-ONLY DEFAULT/);
+	assert.doesNotMatch(start.message.content, /HARD LIGHT PUSH TERMINAL PATH/);
 
 	// 조회로 분류됐다는 추정만으로는 막지 않고 결과에 경고를 남긴다.
 	const commit = await hooks.tool_call({ toolName: "bash", input: { command: "git commit -m 'fix: noted'" } }, ctx);
@@ -1869,13 +1881,13 @@ test("commit and apply noun contexts stay read-only", async () => {
 		const { hooks, ctx } = createHarness();
 		const start = await hooks.before_agent_start({ prompt, systemPrompt: "base" }, ctx);
 
-		assert.match(start.systemPrompt, /intent=investigate/);
-		assert.match(start.systemPrompt, /weight=none/);
-		assert.match(start.systemPrompt, /mutation=not-requested/);
-		assert.match(start.systemPrompt, /READ-ONLY DEFAULT/);
-		assert.doesNotMatch(start.systemPrompt, /intent=ship/);
-		assert.doesNotMatch(start.systemPrompt, /intent=implement/);
-		assert.doesNotMatch(start.systemPrompt, /Commit-complete stop-line/);
+		assert.match(start.message.content, /intent=investigate/);
+		assert.match(start.message.content, /weight=none/);
+		assert.match(start.message.content, /mutation=not-requested/);
+		assert.match(start.message.content, /READ-ONLY DEFAULT/);
+		assert.doesNotMatch(start.message.content, /intent=ship/);
+		assert.doesNotMatch(start.message.content, /intent=implement/);
+		assert.doesNotMatch(start.message.content, /Commit-complete stop-line/);
 
 		const softWrite = await hooks.tool_call({ toolName: "write", input: { path: join(process.cwd(), "workflow-guard-soft-write.txt") } }, ctx);
 		assert.equal(softWrite, undefined);
@@ -1885,16 +1897,16 @@ test("commit and apply noun contexts stay read-only", async () => {
 test("commit and apply directives still request mutation", async () => {
 	const apply = createHarness();
 	const applyStart = await apply.hooks.before_agent_start({ prompt: "workflow guard에 반영해", systemPrompt: "base" }, apply.ctx);
-	assert.match(applyStart.systemPrompt, /intent=implement · weight=standard/);
-	assert.doesNotMatch(applyStart.systemPrompt, /mutation=not-requested/);
+	assert.match(applyStart.message.content, /intent=implement · weight=standard/);
+	assert.doesNotMatch(applyStart.message.content, /mutation=not-requested/);
 	const writeCall = await apply.hooks.tool_call({ toolName: "write", input: { path: join(process.cwd(), "workflow-guard-allow.txt") } }, apply.ctx);
 	assert.equal(writeCall, undefined);
 
 	const commit = createHarness();
 	const commitStart = await commit.hooks.before_agent_start({ prompt: "변경사항 커밋해줘", systemPrompt: "base" }, commit.ctx);
-	assert.match(commitStart.systemPrompt, /intent=ship · weight=light/);
-	assert.match(commitStart.systemPrompt, /HARD LIGHT PATH/);
-	assert.doesNotMatch(commitStart.systemPrompt, /mutation=not-requested/);
+	assert.match(commitStart.message.content, /intent=ship · weight=light/);
+	assert.match(commitStart.message.content, /HARD LIGHT PATH/);
+	assert.doesNotMatch(commitStart.message.content, /mutation=not-requested/);
 	const commitCall = await commit.hooks.tool_call({ toolName: "bash", input: { command: "git commit -m 'fix: smoke'" } }, commit.ctx);
 	assert.equal(commitCall, undefined);
 });
@@ -1903,10 +1915,10 @@ test("light commit-push prompt uses push terminal path", async () => {
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "작은 문구만 수정하고 커밋푸시해줘", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /intent=hotfix · weight=light/);
-	assert.match(start.systemPrompt, /HARD LIGHT PUSH TERMINAL PATH/);
-	assert.match(start.systemPrompt, /Final response after successful push/);
-	assert.doesNotMatch(start.systemPrompt, /Slice commit-or-explain guard/);
+	assert.match(start.message.content, /intent=hotfix · weight=light/);
+	assert.match(start.message.content, /HARD LIGHT PUSH TERMINAL PATH/);
+	assert.match(start.message.content, /Final response after successful push/);
+	assert.doesNotMatch(start.message.content, /Slice commit-or-explain guard/);
 
 	const compound = await hooks.tool_call({ toolName: "bash", input: { command: "git add a && git commit -m 'fix: test' && git push" } }, ctx);
 	assert.equal(compound, undefined);
@@ -1946,11 +1958,11 @@ test("standard framed work injects commit-or-explain guard", async () => {
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "남은 작업 구현해줘", systemPrompt: "base" }, { ...ctx, cwd: root });
 
-	assert.match(start.systemPrompt, /Slice commit-or-explain guard/);
-	assert.match(start.systemPrompt, /Pending migration execution, UI capture, or a final capture report is a ship-readiness caveat/);
-	assert.match(start.systemPrompt, /Before a final response with dirty diff: either commit the verified slice/);
-	assert.match(start.systemPrompt, /auto_commit must still use explicit inline\/file-backed plans/);
-	assert.match(start.systemPrompt, /pass a reviewable inline plan to auto_commit action=apply/);
+	assert.match(start.message.content, /Slice commit-or-explain guard/);
+	assert.match(start.message.content, /Pending migration execution, UI capture, or a final capture report is a ship-readiness caveat/);
+	assert.match(start.message.content, /Before a final response with dirty diff: either commit the verified slice/);
+	assert.match(start.message.content, /auto_commit must still use explicit inline\/file-backed plans/);
+	assert.match(start.message.content, /pass a reviewable inline plan to auto_commit action=apply/);
 });
 
 test("light task nudges completion after successful push without blocking", async () => {
@@ -1976,8 +1988,8 @@ test("light task nudges completion after successful push without blocking", asyn
 test("explicit PR light path can continue after push", async () => {
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "/create-pr hotfix/foo 생성해줘", systemPrompt: "base" }, ctx);
-	assert.match(start.systemPrompt, /intent=hotfix · weight=light/);
-	assert.doesNotMatch(start.systemPrompt, /HARD LIGHT PUSH TERMINAL PATH/);
+	assert.match(start.message.content, /intent=hotfix · weight=light/);
+	assert.doesNotMatch(start.message.content, /HARD LIGHT PUSH TERMINAL PATH/);
 
 	const result = await hooks.tool_result({
 		toolName: "bash",
@@ -2023,8 +2035,8 @@ test("validation wrapper fan-out commands emit soft nudge instead of blocking", 
 	const { hooks, ctx } = createHarness();
 	const start = await hooks.before_agent_start({ prompt: "스팟 리뷰 답글 기능 남은 작업 구현해줘", systemPrompt: "base" }, ctx);
 
-	assert.match(start.systemPrompt, /Validation command fan-out discipline is a soft nudge\/checklist/);
-	assert.match(start.systemPrompt, /Do not assume `pnpm <script> -- <path>` narrows/);
+	assert.match(start.message.content, /Validation command fan-out discipline is a soft nudge\/checklist/);
+	assert.match(start.message.content, /Do not assume `pnpm <script> -- <path>` narrows/);
 
 	const wrapperCommand = "cd frontend && pnpm -F web test -- domain/travel/subdomain/spot/SpotReviewAdminReply.test.tsx";
 	const webTestCall = await hooks.tool_call({

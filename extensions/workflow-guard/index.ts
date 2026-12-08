@@ -2302,8 +2302,8 @@ export default function workflowGuard(
 		const audit = state.auditRequired ? buildAuditSnapshot({ prompt: state.prompt }) : undefined;
 		const card = state.detachedArtifactTask ? undefined : loadOrDeriveWorkContext(ctx.cwd, sessionFile);
 		const guardPrompt = `${buildSystemPrompt(state, ultraMode, adaptiveThinking)}${workContextSection(card)}${sliceCommitRhythmSection(state, card)}`;
+		// 턴마다 바뀌는 안내는 저장되는 메시지로만 보낸다. 시스템 프롬프트가 바뀌면 provider 캐시가 그 뒤 대화 전체를 다시 쓴다.
 		return {
-			systemPrompt: `${event.systemPrompt}\n\n${guardPrompt}`,
 			message: {
 				customType: "workflow_guard",
 				content: audit ? `${guardPrompt}\n\n${audit.text}` : guardPrompt,
