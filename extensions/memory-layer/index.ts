@@ -149,7 +149,7 @@ function searchMemories(query: string, projectId: string): Memory[] {
 
 function buildMemorySnippet(memories: Memory[]): string {
 	if (memories.length === 0) return "";
-	const lines = ["<memories>", "The following memories are stored from previous sessions:"];
+	const lines = ["<memories>", "The following memories are stored from previous sessions (recall shows their ids for forget):"];
 	const byTopic = new Map<string, Memory[]>();
 	const recordTopics = new Map<string, number>();
 	for (const m of memories) {
@@ -164,7 +164,7 @@ function buildMemorySnippet(memories: Memory[]): string {
 	for (const [topic, mems] of byTopic) {
 		lines.push(`\n### ${topic}`);
 		for (const m of mems) {
-			lines.push(`- ${m.content} (id: ${m.id})`);
+			lines.push(`- ${m.content}`);
 		}
 	}
 	if (recordTopics.size) {

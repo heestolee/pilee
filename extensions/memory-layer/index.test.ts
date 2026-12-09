@@ -53,7 +53,8 @@ test("rules are loaded while work records are only counted", async () => {
 		{ content: "pilee 0.1.378 deployed", kind: "record", topic: "pilee" },
 	]);
 	const prompt = (await (await createHarness()).start())!;
-	assert.match(prompt, /always answer in Korean/);
+	assert.match(prompt, /- always answer in Korean\n/);
+	assert.doesNotMatch(prompt, /\(id: mem_/);
 	assert.doesNotMatch(prompt, /deployed/);
 	assert.match(prompt, /Work records are stored but not loaded[^\n]*pilee 2\. Search them with the recall tool/);
 });
