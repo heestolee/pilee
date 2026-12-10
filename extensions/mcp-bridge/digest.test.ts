@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
-import mcpBridge, { __buildMcpDigestForTesting, __buildMcpFullContentForTesting, __classifyBootstrapFailureForTesting, __formatMcpFullContentCardForTesting, __formatMcpOutputForTesting, __isReadOnlyMcpToolNameForTesting, __isReconnectableMcpErrorForTesting, __sanitizeMcpStderrForTesting, __shouldReturnDigestForTesting } from "./index.ts";
+import mcpBridge, { __buildMcpDigestForTesting, __buildMcpFullContentForTesting, __classifyBootstrapFailureForTesting, __formatMcpFullContentCardForTesting, __formatMcpOutputForTesting, __isReadOnlyMcpToolNameForTesting, __isReconnectableMcpErrorForTesting, __listAllToolsForTesting, __sanitizeMcpStderrForTesting, __shouldReturnDigestForTesting } from "./index.ts";
 
 function createFakePi() {
 	const tools = new Map<string, { execute: (id: string, params: any) => Promise<any> }>();
@@ -23,6 +23,32 @@ function createFakePi() {
 	};
 	return { fakePi, tools, events, messages };
 }
+
+function pagedClient(pages: Record<string, { names: string[]; nextCursor?: string }>) {
+	const cursors: (string | undefined)[] = [];
+	return {
+		cursors,
+		async listTools(params?: { cursor?: string }) {
+			cursors.push(params?.cursor);
+			const page = pages[params?.cursor ?? ""];
+			return { tools: page.names.map((name) => ({ name, inputSchema: { type: "object" as const } })), nextCursor: page.nextCursor };
+		},
+	};
+}
+
+test("MCP tool listing follows every tools/list page", async () => {
+	const client = pagedClient({ "": { names: ["addComment"], nextCursor: "p2" }, p2: { names: ["getJiraIssue"], nextCursor: "p3" }, p3: { names: ["searchJiraIssuesUsingJql"] } });
+	const tools = await __listAllToolsForTesting(client as never);
+	assert.deepEqual(tools.map((tool) => tool.name), ["addComment", "getJiraIssue", "searchJiraIssuesUsingJql"]);
+	assert.deepEqual(client.cursors, [undefined, "p2", "p3"]);
+});
+
+test("MCP tool listing stops when a server repeats a cursor", async () => {
+	const client = pagedClient({ "": { names: ["first"], nextCursor: "loop" }, loop: { names: ["second"], nextCursor: "loop" } });
+	const tools = await __listAllToolsForTesting(client as never);
+	assert.deepEqual(tools.map((tool) => tool.name), ["first", "second"]);
+	assert.deepEqual(client.cursors, [undefined, "loop"]);
+});
 
 test("MCP auto-heal retries only read-like tools", () => {
 	assert.equal(__isReadOnlyMcpToolNameForTesting("notion_readPage"), true);

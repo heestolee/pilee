@@ -417,6 +417,23 @@ function serverFailureText(name: string, error: unknown, action: string): string
 	return [`"${name}" MCP ${action} 실패: ${errorMsg}`, diagnostic].filter(Boolean).join("\n\n");
 }
 
+type ListedTool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
+
+// Servers such as Atlassian MCP v2 split tools/list into pages.
+async function listAllTools(client: Pick<Client, "listTools">): Promise<ListedTool[]> {
+	const tools: ListedTool[] = [];
+	const seenCursors = new Set<string>();
+	let cursor: string | undefined;
+	do {
+		const page = await client.listTools(cursor ? { cursor } : undefined);
+		tools.push(...page.tools);
+		cursor = page.nextCursor;
+		if (cursor && seenCursors.has(cursor)) break;
+		if (cursor) seenCursors.add(cursor);
+	} while (cursor);
+	return tools;
+}
+
 async function connectServer(name: string, config: ServerConfig, options: { force?: boolean; reason?: string } = {}): Promise<Connection> {
 	const existing = connections.get(name);
 	if (!options.force && existing?.status === "connected") return existing;
@@ -462,7 +479,7 @@ async function connectServerOnce(name: string, config: ServerConfig, options: { 
 
 	try {
 		await client.connect(transport);
-		const { tools } = await client.listTools();
+		const tools = await listAllTools(client);
 		const now = Date.now();
 		const conn: Connection = {
 			client,
@@ -1408,6 +1425,10 @@ async function invokeMcpTool(server: string, conn: Connection, toolName: string,
 		rawData: { result, arguments: args ?? {} },
 		args,
 	});
+}
+
+export function __listAllToolsForTesting(client: Pick<Client, "listTools">): Promise<ListedTool[]> {
+	return listAllTools(client);
 }
 
 export function __isReadOnlyMcpToolNameForTesting(toolName: string): boolean {
