@@ -26,6 +26,72 @@ function getSlowCommandHint(tool: string, args: string): string | null {
 	return null;
 }
 
+const TOOL_ACTIVITY: Record<string, string> = {
+	bash: "명령 실행 중",
+	subagent: "서브에이전트 작업 중",
+	interactive_shell: "터미널 세션 실행 중",
+	web_search: "웹 검색 중",
+	fetch_content: "웹 페이지 가져오는 중",
+	mcp: "외부 도구(MCP) 호출 중",
+};
+
+interface ActiveTool {
+	name: string;
+	args: Record<string, unknown>;
+	startedAt: number;
+	lastOutputAt?: number;
+	lastOutputLine?: string;
+}
+
+function oneLine(text: string, max: number): string {
+	const line = text.replace(/\s+/g, " ").trim();
+	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+function lastNonEmptyLine(text: string): string {
+	return text.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "";
+}
+
+function textOf(content: unknown): string {
+	if (!Array.isArray(content)) return "";
+	return content.filter((part) => part?.type === "text" && typeof part.text === "string").map((part) => part.text).join("\n");
+}
+
+function elapsedText(ms: number): string {
+	const minutes = Math.floor(ms / 60000);
+	return minutes >= 1 ? `${minutes}분` : `${Math.max(1, Math.floor(ms / 1000))}초`;
+}
+
+function toolSubject(args: Record<string, unknown>): string {
+	for (const key of ["title", "command", "path", "query", "url", "tool", "action"]) {
+		const value = args[key];
+		if (typeof value === "string" && value.trim()) return oneLine(value, 100);
+	}
+	return "";
+}
+
+function pollingHint(command: string): string | null {
+	const seq = command.match(/\bfor\s+\w+\s+in\s+\$\(seq\s+(?:\d+\s+)?(\d+)\)/);
+	if (seq) return `반복 확인 루프(최대 ${seq[1]}회) — 조건이 맞을 때까지 기다리는 중일 수 있음`;
+	if (/\b(while|until)\b/.test(command) && /\bsleep\b/.test(command)) return "반복 확인 루프 — 조건이 맞을 때까지 기다리는 중일 수 있음";
+	return null;
+}
+
+function describeTool(tool: ActiveTool, now: number): { headline: string; details: string[] } {
+	const command = typeof tool.args.command === "string" ? tool.args.command : "";
+	const subject = toolSubject(tool.args);
+	const activity = TOOL_ACTIVITY[tool.name] ?? `${tool.name} 도구 실행 중`;
+	const details: string[] = [];
+	const hint = pollingHint(command) ?? getSlowCommandHint(tool.name, command);
+	if (hint) details.push(`💡 ${hint}`);
+	if (tool.lastOutputLine && tool.lastOutputAt) {
+		details.push(`📤 마지막 출력(${elapsedText(now - tool.lastOutputAt)} 전): ${oneLine(tool.lastOutputLine, 100)}`);
+	} else if (tool.name === "bash") {
+		details.push("📤 아직 명령 출력 없음");
+	}
+	return { headline: `${elapsedText(now - tool.startedAt)}째 ${activity}${subject ? ` — ${subject}` : ""}`, details };
+}
+
 // Idle watchdog config
 const IDLE_THRESHOLD_MS = 5 * 60 * 1000;     // 5분 무응답 시 알림
 const ALERT_REPEAT_MS = 5 * 60 * 1000;        // 알림 후 5분마다 반복
@@ -48,8 +114,9 @@ export default function (pi: ExtensionAPI) {
 	let lastOutputAt = 0;
 	let lastAlertAt = 0;
 	let agentRunning = false;
-	let currentTool = "";
-	let currentToolArgs = "";
+	const activeTools = new Map<string, ActiveTool>();
+	let lastFinishedTool = "";
+	let lastNarration = "";
 
 	function clearWidget(ctx: ExtensionContext) {
 		if (ctx.hasUI) ctx.ui.setWidget(WIDGET_ID, undefined);
@@ -95,6 +162,9 @@ export default function (pi: ExtensionAPI) {
 		agentRunning = true;
 		lastOutputAt = Date.now();
 		lastAlertAt = 0;
+		activeTools.clear();
+		lastFinishedTool = "";
+		lastNarration = "";
 	});
 
 	pi.on("message_update", async (_e, ctx) => {
@@ -102,18 +172,37 @@ export default function (pi: ExtensionAPI) {
 		lastOutputAt = Date.now();
 	});
 
+	pi.on("message_end", async (event, ctx) => {
+		currentCtx = ctx;
+		if (event.message?.role !== "assistant") return;
+		const narration = lastNonEmptyLine(textOf(event.message.content));
+		if (narration) lastNarration = narration;
+	});
+
 	pi.on("tool_execution_start", async (event, ctx) => {
 		currentCtx = ctx;
-		currentTool = event.toolName;
-		const args = event.args;
-		currentToolArgs = (typeof args?.command === "string" ? args.command : typeof args?.path === "string" ? args.path : "").slice(0, 200);
+		const args = event.args && typeof event.args === "object" ? event.args : {};
+		activeTools.set(event.toolCallId, { name: event.toolName, args, startedAt: Date.now() });
 		lastOutputAt = Date.now();
 	});
 
-	pi.on("tool_execution_end", async (_e, ctx) => {
+	pi.on("tool_execution_update", async (event, ctx) => {
 		currentCtx = ctx;
-		currentTool = "";
-		currentToolArgs = "";
+		const tool = activeTools.get(event.toolCallId);
+		const line = lastNonEmptyLine(textOf(event.partialResult?.content));
+		if (!tool || !line) return;
+		tool.lastOutputLine = line;
+		tool.lastOutputAt = Date.now();
+	});
+
+	pi.on("tool_execution_end", async (event, ctx) => {
+		currentCtx = ctx;
+		const tool = activeTools.get(event.toolCallId);
+		if (tool) {
+			const subject = toolSubject(tool.args);
+			lastFinishedTool = `${tool.name}${subject ? `(${oneLine(subject, 60)})` : ""}`;
+			activeTools.delete(event.toolCallId);
+		}
 		lastOutputAt = Date.now();
 	});
 
@@ -136,6 +225,7 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("agent_settled", async () => {
 		agentRunning = false;
+		activeTools.clear();
 	});
 
 	const isStaleCtxError = (err: unknown) => String((err as Error)?.message ?? err).includes("ctx is stale");
@@ -163,13 +253,22 @@ export default function (pi: ExtensionAPI) {
 				if (lastAlertAt > 0 && now - lastAlertAt < ALERT_REPEAT_MS) return;
 
 				lastAlertAt = now;
-				const minutes = Math.floor(idleFor / 60000);
-				const lines: string[] = [`⚠️ 에이전트가 ${minutes}분간 출력 없음`];
-				if (currentTool) {
-					lines.push(`🔄 현재 실행 중: ${currentTool}${currentToolArgs ? ` — ${currentToolArgs}` : ""}`);
-					const hint = getSlowCommandHint(currentTool, currentToolArgs);
-					if (hint) lines.push(`💡 ${hint}`);
+				const tools = [...activeTools.values()];
+				const lines: string[] = [];
+				if (tools.length === 1) {
+					const { headline, details } = describeTool(tools[0], now);
+					lines.push(`⏳ ${headline}`, ...details);
+				} else if (tools.length > 1) {
+					lines.push(`⏳ 도구 ${tools.length}개 실행 중`);
+					for (const tool of tools) {
+						const { headline, details } = describeTool(tool, now);
+						lines.push(`• ${headline}`, ...details.map((detail) => `  ${detail}`));
+					}
+				} else {
+					lines.push(`⚠️ ${elapsedText(idleFor)}째 모델 응답 대기 중${lastFinishedTool ? ` — ${lastFinishedTool} 결과를 넘긴 뒤 다음 응답이 없음` : ""}`);
+					lines.push("💡 모델이 오래 생각 중이거나 API 응답이 늦어지고 있을 수 있음");
 				}
+				if (lastNarration) lines.push(`💬 직전 안내: ${oneLine(lastNarration, 120)}`);
 				if (queue.length > 0) {
 					lines.push("");
 					lines.push(`큐잉된 메시지 (${queue.length}개):`);
@@ -197,8 +296,9 @@ export default function (pi: ExtensionAPI) {
 		syncInterval = undefined;
 		idleInterval = undefined;
 		delayedSync = undefined;
-		currentTool = "";
-		currentToolArgs = "";
+		activeTools.clear();
+		lastFinishedTool = "";
+		lastNarration = "";
 		stopUsingStaleCtx();
 	}
 
