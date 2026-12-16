@@ -228,7 +228,7 @@ node scripts/knowledge.mjs --confirm verify-report-workflow
 | [TFT Preference Regression Gate는 사용자 선호 역전을 막는다](./tft-preference-regression-gate.md) | active | high | 2026-10-07 | 1dc578d | tft, frame, decide, verify, ask-user-question, regression |
 | [TFT visual은 구조 변화를 학습 가능한 그림으로 보여준다](./tft-visual-structure-renderer.md) | active | high | 2026-07-21 | 778f16e | tft-studio, tft-visual, elkjs, schema-diff, database, diagram |
 | [To-production은 현재 worktree의 production 기반 branch 전환이다](./to-production-source-preserving-hotfix.md) | active | high | 2026-11-30 | 1d8f1a7 | to-production, hotfix, production, git, in-place, branch-switch |
-| [TUI 질문은 작은 의사결정 게이트다](./tui-ask-decision-overlay.md) | active | high | 2026-06-02 | d8f8c4c | tui, ask-user-question, decision-gate, tool, overlay |
+| [TUI 질문은 작은 의사결정 게이트다](./tui-ask-decision-overlay.md) | active | high | 2026-12-16 | b6628ff | tui, ask-user-question, decision-gate, tool, overlay |
 | [Until loop는 종료 조건을 명시 보고한다](./until-loop-explicit-reporting.md) | active | high | 2026-05-05 | 059f445 | until, loop, report, condition, automation |
 | [Update branch는 remote-first sync command다](./update-branch-safe-pull-command.md) | active | high | 2026-07-02 | 98d7502 | update-branch, slash-command, git, pull, index-lock, workflow |
 | [Working Context Card는 큰 맥락을 현재 slice로 압축한다](./work-context-card-task-board.md) | active | high | 2026-10-24 | bb2966d | work-context, tasks, workflow, context, guard |
