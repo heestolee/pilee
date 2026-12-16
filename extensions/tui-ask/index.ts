@@ -413,8 +413,22 @@ function normalizeOptions(options: string[] | undefined): string[] {
 }
 
 function wrapPlainText(text: string, width: number): string[] {
+	const paragraphs = String(text).replace(/\r\n?/g, "\n").replace(/^\s*\n|\n\s*$/g, "").split("\n");
+	return paragraphs.flatMap((paragraph) => {
+		const leading = paragraph.match(/^[ \t]*/)?.[0] ?? "";
+		const body = paragraph.slice(leading.length);
+		const marker = body.match(/^(?:[-*•]|\d+[.)])\s+/)?.[0] ?? "";
+		const first = `${" ".repeat(leading.replace(/\t/g, "  ").length)}${marker ? `${marker.trim()} ` : ""}`;
+		const hanging = " ".repeat(first.length);
+		if (!body.trim() || hanging.length >= width / 2) return wrapLine(paragraph, width);
+		return wrapLine(body.slice(marker.length), width - hanging.length)
+			.map((line, index) => `${index === 0 ? first : hanging}${line}`);
+	});
+}
+
+function wrapLine(text: string, width: number): string[] {
 	const safeWidth = Math.max(1, width);
-	const words = String(text).replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+	const words = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
 	if (words.length === 0) return [""];
 	const lines: string[] = [];
 	let current = "";

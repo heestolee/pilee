@@ -70,3 +70,27 @@ test("tui_ask renders product-primary graphite card styling without exceeding wi
 		assert.equal(visibleWidth(line), 72);
 	}
 });
+
+test("tui_ask 질문은 줄바꿈과 들여쓰기를 유지한 채 너비에 맞춰 감싼다", () => {
+	const overlay = new TuiAskOverlay({} as Theme, {
+		title: "미리보기",
+		question: "아래대로 진행할까요?\n\n1) 새 작업 생성\n  - 상위: INBOUND-8 파트너앱 파트너-고객 간 DM 기능 확장 작업\n2) 잘못 만든 작업 삭제",
+		options: ["진행"],
+		multiSelect: false,
+		allowText: false,
+		placeholder: "직접 입력",
+		defaultSelectedIndices: [],
+		done: () => undefined,
+	});
+
+	const text = overlay.render(48).map((line) => line.replace(/\x1b\[[0-9;]*m/g, "").trimEnd());
+	const start = text.indexOf("  아래대로 진행할까요?");
+	assert.deepEqual(text.slice(start, start + 6), [
+		"  아래대로 진행할까요?",
+		"",
+		"  1) 새 작업 생성",
+		"    - 상위: INBOUND-8 파트너앱 파트너-고객 간",
+		"      DM 기능 확장 작업",
+		"  2) 잘못 만든 작업 삭제",
+	]);
+});
