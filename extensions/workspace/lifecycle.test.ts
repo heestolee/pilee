@@ -28,7 +28,7 @@ function fixture(id: string, holdCapture = false) {
 	let stale = false;
 	let captures = 0;
 	let staleAccesses = 0;
-	let pending: ((result: CaptureResult) => void) | undefined;
+	const pending: Array<(result: CaptureResult) => void> = [];
 	const guard = <T>(value: T) => { if (stale) { staleAccesses++; throw new Error("ctx is stale"); } return value; };
 	const ctx = { mode: "tui", hasUI: true, cwd: root,
 		sessionManager: { getSessionFile: () => guard(sessionFile), getSessionName: () => guard(id), getCwd: () => guard(root) },
@@ -40,14 +40,14 @@ function fixture(id: string, holdCapture = false) {
 			if (args[1].includes("repeat with targetWindow in windows")) return { ...output, stdout: "w\tp" };
 			captures++;
 			assert.equal(stale, false, "old API must not capture after its runtime was replaced");
-			if (holdCapture) return new Promise<CaptureResult>((resolve) => { pending = resolve; });
+			if (holdCapture) return new Promise<CaptureResult>((resolve) => { pending.push(resolve); });
 			return output;
 		},
 	} as ExtensionAPI, environment);
 	return {
 		emit: (name: string, event = {}) => hooks.get(name)!(event, ctx),
 		makeStale: () => { stale = true; },
-		finish: () => pending!(output),
+		finish: () => { for (const resolve of pending.splice(0)) resolve(output); },
 		get captures() { return captures; },
 		get staleAccesses() { return staleAccesses; },
 	};
@@ -59,7 +59,7 @@ test("same-cwd runtime replacements own fresh hourly timers and never mix old AP
 	let old = fixture("initial");
 	await old.emit("session_start", { reason: "startup" });
 	t.mock.timers.tick(hour / 2); await flush();
-	assert.equal(old.captures, 1);
+	assert.equal(old.captures, 2, "panel-open save plus the first hourly slot");
 	for (const reason of ["reload", "new", "resume", "fork"]) {
 		await old.emit("session_shutdown", { reason });
 		await old.emit("session_shutdown", { reason });
@@ -67,17 +67,18 @@ test("same-cwd runtime replacements own fresh hourly timers and never mix old AP
 		const oldCaptures = old.captures;
 		const fresh = fixture(reason);
 		await fresh.emit("session_start", { reason });
+		const opened = reason === "reload" ? 0 : 1;
 		t.mock.timers.tick(hour); await flush();
-		assert.equal(fresh.captures, 1, `${reason} must schedule its own next hourly slot`);
+		assert.equal(fresh.captures, opened + 1, `${reason} must schedule its own next hourly slot`);
 		t.mock.timers.tick(hour); await flush();
-		assert.equal(fresh.captures, 2);
+		assert.equal(fresh.captures, opened + 2);
 		assert.equal(old.captures, oldCaptures, `${reason} must stop the replaced runtime's timer`);
 		assert.equal(old.staleAccesses, 0, `${reason} must not touch the replaced runtime's stale ctx`);
 		old = fresh;
 	}
 	await old.emit("session_shutdown", { reason: "quit" });
 	const saved = autos();
-	assert.equal(saved.length, 9, "one complete snapshot per claimed hour across replaced runtimes");
+	assert.equal(saved.length, 10, "9 hourly and 4 panel-open saves share the 10 automatic snapshot slots");
 	const latest = JSON.parse(readFileSync(saved[0].path, "utf8"));
 	assert.equal(latest.tabs[0].terminals[0].sessionFile, join(root, "fork.jsonl"));
 	assert.equal(existsSync(join(workspaceDir, "snapshots", "autosave.json")), false);
@@ -93,10 +94,44 @@ test("autosave capture arriving after shutdown cannot persist a stale snapshot",
 	const f = fixture("inflight", true);
 	await f.emit("session_start", { reason: "startup" });
 	t.mock.timers.tick(hour / 2); await flush();
-	assert.equal(f.captures, 1);
+	assert.equal(f.captures, 2, "panel-open and hourly captures are both in flight");
 	await f.emit("session_shutdown", { reason: "reload" });
 	f.makeStale();
 	f.finish(); await flush();
 	assert.deepEqual(autos().map((item) => item.hash), before);
 	assert.equal(f.staleAccesses, 0);
+});
+
+test("restore-launched panels and reloads skip the panel-open save; a session switch saves only a changed layout", async (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.UTC(2026, 0, 5, 1) - hour / 2 });
+	const request = join(root, "restore-request.json");
+	writeFileSync(request, JSON.stringify({ sessionFile: join(root, "restored.jsonl"), cwd: root }));
+	const restored = fixture("restored");
+	process.env.PILEE_WORKSPACE_RESTORE_STEP = request;
+	await restored.emit("session_start", { reason: "startup" });
+	await flush();
+	assert.equal(JSON.parse(readFileSync(`${request}.receipt`, "utf8")).status, "ready");
+	assert.equal(restored.captures, 0);
+	await restored.emit("session_shutdown", { reason: "reload" });
+	const reloaded = fixture("restored");
+	await reloaded.emit("session_start", { reason: "reload" });
+	await flush();
+	assert.equal(reloaded.captures, 0);
+	await reloaded.emit("session_shutdown", { reason: "new" });
+	const before = autos().length;
+	const switched = fixture("switched");
+	await switched.emit("session_start", { reason: "new" });
+	await flush();
+	assert.equal(switched.captures, 1);
+	const [latest] = autos();
+	assert.ok(latest.id.endsWith("-open"));
+	assert.equal(JSON.parse(readFileSync(latest.path, "utf8")).tabs[0].terminals[0].sessionFile, join(root, "switched.jsonl"));
+	await switched.emit("session_shutdown", { reason: "resume" });
+	const resumed = fixture("switched");
+	await resumed.emit("session_start", { reason: "resume" });
+	await flush();
+	assert.equal(resumed.captures, 1);
+	assert.equal(autos().length, Math.min(before + 1, 10), "same layout as the latest automatic snapshot is not saved again");
+	assert.equal(autos()[0].hash, latest.hash);
+	await resumed.emit("session_shutdown", { reason: "quit" });
 });

@@ -11,7 +11,7 @@ import { createSessionRegistration, supportsRegistration, type RegistrationEnvir
 import { readRegistrations } from "./registry.ts";
 import { buildPiSessionCommand, shellQuote } from "../utils/session-launch.ts";
 import { listSnapshots, saveCompleteSnapshot, workspaceSnapshotStats, type WorkspaceSummary } from "./store.ts";
-import { saveHourlySnapshot, scheduleHourlyAutosave } from "./autosave.ts";
+import { saveHourlySnapshot, saveOpenedSnapshot, scheduleHourlyAutosave } from "./autosave.ts";
 export { parseGhosttySnapshotOutput, ghosttySnapshotScript } from "./capture.ts";
 export { compareWorkspaceSummaries, workspaceSnapshotStats } from "./store.ts";
 
@@ -183,7 +183,8 @@ Usage:
   /workspace list
 
 Notes:
-- 실행 중 매 정각에 같은 내용도 자동 저장합니다. 시작 직후 저장·꺼져 있던 시간의 소급 저장은 없습니다.
+- 실행 중 매 정각에 같은 내용도 자동 저장합니다. 꺼져 있던 시간의 소급 저장은 없습니다.
+- 패널이 열리거나 세션이 바뀌어 등록을 마치면, 탭·패널·세션 구성이 직전 자동본과 다를 때만 한 번 더 자동 저장합니다. 복구로 열린 패널은 저장하지 않습니다.
 - 완전한 새 자동 저장 성공 후 자동본만 최근 10개로 정리합니다. 수동 저장은 별도 보존합니다.
 - 목록과 자동완성은 최신순 전체 목록입니다. 직전 목록의 번호는 같은 세션에서만 사용하며 파일 변경·삭제 시 다시 선택해야 합니다.
 - 패널은 짧은 임시 제목 표식으로 terminal ID에 정확히 등록합니다. 평소 제목은 그대로 유지합니다.
@@ -230,9 +231,11 @@ export default function (pi: ExtensionAPI, environment?: RegistrationEnvironment
 		if (signal.aborted || !registration.isCurrent()) throw new Error("capture 중 세션이 종료·전환·리로드되었습니다.");
 		return buildSnapshot(window, source, name);
 	};
-	pi.on("session_start", async (_event, ctx) => {
+	pi.on("session_start", async (event, ctx) => {
 		revokeRestoreReceipt?.();
 		revokeRestoreReceipt = receiveRestoreSession(ctx);
+		// Reload keeps the same panel and session, so only an opened panel or a session switch changes the layout.
+		const savesOpenedLayout = !revokeRestoreReceipt && event.reason !== "reload";
 		stopAutosave?.();
 		const runtime = new AbortController();
 		lifecycle = runtime;
@@ -240,6 +243,8 @@ export default function (pi: ExtensionAPI, environment?: RegistrationEnvironment
 		if (lifecycle !== runtime || runtime.signal.aborted) return;
 		const isCurrent = () => !runtime.signal.aborted && lifecycle === runtime && registration.isCurrent();
 		stopAutosave = scheduleHourlyAutosave((slot) => saveHourlySnapshot(WORKSPACE_DIR, slot, () => capture("auto"), isCurrent), isCurrent);
+		// Restore opens panels one by one; saving each partial layout would push earlier automatic snapshots out of retention.
+		if (savesOpenedLayout) void saveOpenedSnapshot(WORKSPACE_DIR, () => capture("auto"), isCurrent).catch(() => {});
 	});
 	pi.on("message_end", async (_event, ctx) => { registration.refresh(ctx); });
 	pi.on("agent_end", async (_event, ctx) => { registration.refresh(ctx); });

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { test } from "node:test";
-import { hourSlotKey, nextWallClockHour, saveHourlySnapshot, scheduleHourlyAutosave } from "./autosave.ts";
+import { hourSlotKey, nextWallClockHour, saveHourlySnapshot, saveOpenedSnapshot, scheduleHourlyAutosave } from "./autosave.ts";
 import { listSnapshots } from "./store.ts";
 import type { WorkspaceSnapshot } from "./index.ts";
 
@@ -153,6 +153,42 @@ test("failed/incomplete capture, old timer and cancellation after capture never 
 		now += hour;
 		assert.equal((await saveHourlySnapshot(f.root, now, async () => { now += 60_000; return f.snapshot; }, () => true, () => now)).saved, false);
 		assert.equal((await saveHourlySnapshot(f.root, slot, async () => { appendFileSync(join(f.root, "unexpected"), "bad"); return f.snapshot; }, () => true, () => now)).saved, false);
+		assert.deepEqual(listSnapshots(f.root).map((item) => item.hash), before);
+	} finally { f.cleanup(); }
+});
+
+test("panel-open save writes a new layout once and skips the layout of the latest automatic snapshot", async () => {
+	const f = fixture();
+	try {
+		const opened = await saveOpenedSnapshot(f.root, async () => f.snapshot, () => true, () => slot + 60_000);
+		assert.equal(opened.saved, true);
+		const [first] = listSnapshots(f.root);
+		assert.equal(first.id, `autosave-${hourSlotKey(slot + 60_000)}-open`);
+		assert.equal(first.source, "auto");
+		assert.match(first.name, /패널 열림/);
+		assert.equal((await saveOpenedSnapshot(f.root, async () => f.snapshot, () => true, () => slot + 120_000)).saved, false);
+		const other = join(f.root, "other.jsonl");
+		writeFileSync(other, JSON.stringify({ type: "session", version: 3, id: "other", cwd: f.root }) + "\n");
+		const tab = f.snapshot.tabs[0];
+		const grown = { ...f.snapshot, tabs: [{ ...tab, terminals: [...tab.terminals, { ...tab.terminals[0], id: "panel-2", index: 2, sessionFile: other }] }] };
+		assert.equal((await saveOpenedSnapshot(f.root, async () => grown, () => true, () => slot + 180_000)).saved, true);
+		await saveHourlySnapshot(f.root, slot + hour, async () => f.snapshot, () => true, () => slot + hour);
+		assert.equal((await saveOpenedSnapshot(f.root, async () => f.snapshot, () => true, () => slot + hour + 60_000)).saved, false);
+		assert.equal(listSnapshots(f.root).length, 3);
+	} finally { f.cleanup(); }
+});
+
+test("panel-open save never writes or prunes on incomplete capture or a context lost during capture", async () => {
+	const f = fixture();
+	try {
+		for (let n = 0; n < 10; n++) await saveHourlySnapshot(f.root, slot + n * hour, async () => f.snapshot, () => true, () => slot + n * hour);
+		const before = listSnapshots(f.root).map((item) => item.hash);
+		const tab = f.snapshot.tabs[0];
+		const unbound = { ...tab.terminals[0], id: "panel-2", index: 2, sessionFile: undefined, match: "none" as const };
+		await assert.rejects(saveOpenedSnapshot(f.root, async () => ({ ...f.snapshot, tabs: [{ ...tab, terminals: [...tab.terminals, unbound] }] }), () => true), /불완전 capture/);
+		const other = { ...f.snapshot, tabs: [...f.snapshot.tabs, { ...tab, id: "tab-2", index: 2 }] };
+		let current = true;
+		assert.equal((await saveOpenedSnapshot(f.root, async () => { current = false; return other; }, () => current)).saved, false);
 		assert.deepEqual(listSnapshots(f.root).map((item) => item.hash), before);
 	} finally { f.cleanup(); }
 });

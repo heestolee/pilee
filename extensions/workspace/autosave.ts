@@ -2,7 +2,8 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkspaceSnapshot } from "./index.ts";
 import { writeAtomicJson } from "./files.ts";
-import { saveCompleteSnapshot } from "./store.ts";
+import { readSnapshotSelection } from "./selection.ts";
+import { listSnapshots, saveCompleteSnapshot } from "./store.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 // Only event-loop/capture latency is tolerated, not a minute-late wake-up or a missed hour.
@@ -39,6 +40,28 @@ export function scheduleHourlyAutosave(run: (slot: number) => Promise<unknown>, 
 }
 
 type HourlyResult = { saved: boolean; reason?: string; path?: string; deleted?: string[] };
+
+function panelLayout(snapshot: Pick<WorkspaceSnapshot, "tabs">): string {
+	return JSON.stringify(snapshot.tabs.map((tab) => tab.terminals.map((term) => term.sessionFile ?? "")));
+}
+
+/** Saves once after a panel opens, unless the tab/panel/session layout equals the latest automatic snapshot. */
+export async function saveOpenedSnapshot(
+	workspaceDir: string, capture: () => Promise<WorkspaceSnapshot>, isCurrent: () => boolean, now = Date.now,
+): Promise<HourlyResult> {
+	const current = () => { try { return isCurrent(); } catch { return false; } };
+	if (!current()) return { saved: false, reason: "종료·stale context: 저장하지 않습니다." };
+	const snapshot = await capture();
+	if (!current()) return { saved: false, reason: "capture 중 종료·전환: 저장하지 않습니다." };
+	const latest = listSnapshots(workspaceDir).find((item) => item.source === "auto");
+	if (latest && panelLayout(readSnapshotSelection(latest.path).snapshot) === panelLayout(snapshot)) {
+		return { saved: false, reason: "직전 자동 저장본과 패널·세션 구성이 같습니다." };
+	}
+	const time = now();
+	const result = saveCompleteSnapshot(workspaceDir, { ...snapshot, id: `autosave-${hourSlotKey(time)}-open`,
+		name: `자동 저장(패널 열림) ${new Date(time).toLocaleString("ko-KR")}`, source: "auto", createdAt: time, updatedAt: time });
+	return { saved: true, ...result };
+}
 export async function saveHourlySnapshot(
 	workspaceDir: string, slot: number, capture: () => Promise<WorkspaceSnapshot>,
 	isCurrent: () => boolean, now = Date.now,

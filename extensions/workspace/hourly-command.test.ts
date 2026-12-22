@@ -42,14 +42,15 @@ test("lifecycle -> exact registry -> hourly capture -> FIFO, with manual preserv
 	try {
 		await hooks.get("session_start")!({ reason: "startup" }, ctx);
 		t.mock.timers.tick(30_000); await flush();
-		assert.equal(captureCount, 0);
+		assert.equal(captureCount, 1); // Panel-open save only; the hourly timer waits for the next wall-clock hour.
+		assert.deepEqual(listSnapshots(join(root, "workspaces")).filter((item) => item.source === "auto").map((item) => item.id.endsWith("-open")), [true]);
 		await handler('save "autosave manual"', ctx);
 		const manual = listSnapshots(join(root, "workspaces"))[0];
 		const manualBytes = readFileSync(manual.path);
 		t.mock.timers.tick(hour / 2 - 30_000); await flush();
-		assert.equal(listSnapshots(join(root, "workspaces")).filter((item) => item.source === "auto").length, 1);
+		assert.equal(listSnapshots(join(root, "workspaces")).filter((item) => item.source === "auto").length, 2);
 		for (let n = 1; n <= 10; n++) { t.mock.timers.tick(hour); await flush(); }
-		assert.equal(captureCount, 12);
+		assert.equal(captureCount, 13);
 		const autos = listSnapshots(join(root, "workspaces")).filter((item) => item.source === "auto");
 		assert.equal(autos.length, 10);
 		assert.deepEqual(autos.map((item) => item.updatedAt), Array.from({ length: 10 }, (_, n) => slot + (10 - n) * hour));

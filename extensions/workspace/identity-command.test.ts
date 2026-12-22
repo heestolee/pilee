@@ -43,7 +43,9 @@ test("save uses registered exact identities, never caller metadata or recent-ses
 			ui: { notify: (text: string) => { notices.push(text); }, setTitle: (title: string) => { titles.push(title); } },
 		} as ExtensionCommandContext;
 		await hooks.get("session_start")!({ reason: "startup" }, ctx);
-		assert.equal(calls, 1); // Registration only, not an initial autosave.
+		for (let n = 0; n < 12; n++) await Promise.resolve();
+		assert.equal(calls, 2); // Registration plus the panel-open capture.
+		assert.equal(listSnapshots(join(root, "workspaces")).length, 0); // The other panel is unregistered, so the open save is incomplete.
 		assert.doesNotMatch(titles.at(-1)!, /\[pilee:/);
 		writeRegistration(join(root, "workspaces"), {
 			version: 1, pid: process.pid, processStartedAt: readProcessStarts([process.pid]).get(process.pid)!, processToken: "aaa", generation: "foreign", updatedAt: 1,
