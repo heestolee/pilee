@@ -15,8 +15,8 @@ applies_to:
   - extensions/fork-panel
 source:
   - user-direction:2026-05-12-workspace-save-restore
-reviewed_at: 2026-11-19
-reviewed_commit: 3e3b6c97a4dd610f9b2a2153d788ff95fb208d6e
+reviewed_at: 2026-12-22
+reviewed_commit: 856ad4f19123bba31d90d50c2bb9c55742def695
 related:
   - terminal-host-integration
   - fork-panel-spatial-continuity
@@ -39,9 +39,11 @@ registry는 process nonce별 atomic 파일입니다. 공유 파일 RMW·sessionF
 
 ## Autosave Rule
 
-실행 중인 Ghostty/macOS TUI는 **매 정각 하나씩**, 내용이 같아도 새 자동 snapshot을 저장합니다. 시작 직후 저장과 elapsed-hour interval은 없고, 현재 시각으로 다음 wall-clock hour를 계산하는 one-shot timer를 매번 예약합니다. 이벤트 루프·capture 지연은 정각부터 최대 5초만 허용하며, 늦게 깨어난 timer는 지난 slot을 저장하지 않고 다음 정각을 기다립니다. 꺼져 있던 시간이나 실패한 slot을 소급 생성하지 않습니다. snapshot의 저장시각과 slot key는 같은 실제 정각을 가리킵니다.
+실행 중인 Ghostty/macOS TUI는 **매 정각 하나씩**, 내용이 같아도 새 자동 snapshot을 저장합니다. 정각 timer는 시작 직후 저장과 elapsed-hour interval 없이, 현재 시각으로 다음 wall-clock hour를 계산하는 one-shot timer를 매번 예약합니다. 이벤트 루프·capture 지연은 정각부터 최대 5초만 허용하며, 늦게 깨어난 timer는 지난 slot을 저장하지 않고 다음 정각을 기다립니다. 꺼져 있던 시간이나 실패한 slot을 소급 생성하지 않습니다. snapshot의 저장시각과 slot key는 같은 실제 정각을 가리킵니다.
 
 여러 Pi 패널은 같은 slot의 atomic mkdir claim을 경쟁합니다. 한 패널만 capture하고, 시간 경과나 PID 추정으로 다른 소유자의 claim을 탈취하지 않습니다. 실패·crash한 slot도 재실행하지 않지만 다음 정각은 별도 claim이라 계속 저장할 수 있습니다. shutdown/reload는 timer와 진행 중 capture를 취소하며 stale ctx는 재예약·snapshot write를 하지 않습니다. 저장 허용 시각과 lifecycle 유효성은 분리하여, 현재 소유자의 capture가 정각 허용 지연을 넘기면 `capturing`에 남기지 않고 실패·건너뜀 사유를 기록합니다. 종료된 generation은 새 runtime의 상태를 덮어쓰지 않습니다.
+
+정각 사이에 연 패널을 잃지 않도록, 패널이 열리거나(`startup`) 세션이 바뀌어(`new`·`resume`·`fork`) 등록을 마친 Pi가 창을 한 번 더 capture합니다. 탭별 패널·session 파일 구성이 가장 최근 자동 snapshot과 같으면 저장하지 않아 보관 10개를 같은 내용으로 밀어내지 않습니다. `reload`는 패널과 session이 그대로라 제외하고, 복구로 열린 패널도 제외합니다. 복구는 패널을 하나씩 열어 매번 일부만 열린 구성이 보이므로, 이를 저장하면 기존 자동본이 부분 구성으로 밀려납니다. 닫힘은 Pi가 패널 하나를 닫는 것과 앱 종료·재부팅을 구분할 수 없어(둘 다 `quit`) 트리거로 쓰지 않고, 다음 정각이나 다음 열림 저장에 반영됩니다. 다른 패널이 아직 등록 중이면 불완전 capture라 저장하지 않고, 마지막으로 등록을 마친 패널이 완전한 구성을 저장합니다.
 
 자동 snapshot은 최근 **10개 FIFO**입니다. 새 complete snapshot의 임시파일 write와 atomic rename이 성공한 뒤에만 오래된 `source=auto`를 정리합니다. 예전 `autosave.json` alias와 예전 자동 archive도 이 보관 대상에 포함하지만, 새 alias는 만들지 않습니다. `source=manual`은 이름에 autosave가 있어도 삭제하지 않고, corrupt/unknown 파일과 snapshot 디렉터리 밖의 `restore-sources`·복구 기록도 보존합니다. 불완전 capture나 write/rename 실패에서는 정상본을 삭제하지 않습니다. 완전한 단일 패널 snapshot도 저장하며 이전 다중 패널보다 작다는 이유로 차단하지 않습니다.
 
