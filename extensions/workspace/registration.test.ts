@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { ExtensionContext } from "@mariozechner/pi-coding-agent";
-import { createSessionRegistration, supportsRegistration, type RegistrationEnvironment } from "./registration.ts";
+import { BINDING_TIMEOUTS_MS, createSessionRegistration, supportsRegistration, type RegistrationEnvironment } from "./registration.ts";
 import { ghosttyBindingScript, parseBindingOutput } from "../utils/ghostty-panels.ts";
 import { readRegistrations } from "./registry.ts";
 import { syncTerminalTitle } from "../utils/terminal-title.ts";
@@ -49,7 +49,7 @@ test("success binds exact terminal and restores a concurrent session-title updat
 	let calls = 0;
 	const registration = createSessionRegistration({ exec: async (_command, args, options) => {
 		calls++;
-		assert.equal(options?.timeout, 1000);
+		assert.equal(options?.timeout, BINDING_TIMEOUTS_MS[0]);
 		assert.ok(options?.signal);
 		const marker = args[1].match(/\[pilee:[a-f0-9-]+\]/u)![0];
 		assert.ok(f.titles.at(-1)!.includes(marker));
@@ -81,13 +81,30 @@ for (const failure of ["no-match", "duplicate", "timeout", "exception"] as const
 		} }, f.root, environment);
 		try {
 			await registration.start(f.ctx);
-			assert.equal(calls, failure === "no-match" ? 3 : 1);
+			assert.equal(calls, failure === "no-match" || failure === "timeout" ? 3 : 1);
 			assert.ok(readRegistrations(f.root)[0].error);
+			if (failure === "timeout") assert.match(readRegistrations(f.root)[0].error!, /시간 초과/);
 			assert.equal(readRegistrations(f.root)[0].binding, undefined);
 			assert.doesNotMatch(f.titles.at(-1)!, /\[pilee:/);
 		} finally { registration.stop(); f.cleanup(); }
 	});
 }
+
+test("a slow host scan is retried with longer limits and binds once it answers", async () => {
+	const f = fixture();
+	const timeouts: number[] = [];
+	const registration = createSessionRegistration({ exec: async (_command: string, _args: string[], options?: { timeout?: number }) => {
+		timeouts.push(options?.timeout ?? 0);
+		return timeouts.length === 1 ? { ...response(""), killed: true } : response("w\tslow-terminal");
+	} }, f.root, environment);
+	try {
+		await registration.start(f.ctx);
+		assert.deepEqual(timeouts, BINDING_TIMEOUTS_MS.slice(0, 2));
+		const [record] = readRegistrations(f.root);
+		assert.deepEqual(record.binding, { windowId: "w", terminalId: "slow-terminal" });
+		assert.equal(record.error, undefined);
+	} finally { registration.stop(); f.cleanup(); }
+});
 
 test("session replacement/reload and late shutdown cannot publish or remove the new generation", async () => {
 	const old = fixture(); const fresh = fixture();

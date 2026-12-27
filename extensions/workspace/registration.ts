@@ -9,6 +9,9 @@ import { resolveForkPanelIdentity } from "../utils/fork-panel-identity.ts";
 import { readSessionIdentity } from "./planner.ts";
 import { readProcessStarts, removeRegistration, writeRegistration, type SessionRegistration, type TerminalBinding } from "./registry.ts";
 
+// Scanning every terminal of a ~50-panel window takes about 0.9s, so a slow scan is retried with a longer limit.
+export const BINDING_TIMEOUTS_MS = [2000, 4000, 8000];
+const NO_MATCH = "등록 표식과 일치하는 Ghostty 패널이 없습니다. /reload 후 권한·제목 설정을 확인하세요.";
 const PROCESS_STATE = Symbol.for("pilee.workspace.registration");
 type ProcessState = { token: string; startedAt?: string; owner?: string; stop?: () => void };
 function processState(): ProcessState {
@@ -103,16 +106,20 @@ export function createSessionRegistration(pi: Pick<ExtensionAPI, "exec">, worksp
 				if (!shared.startedAt) throw new Error("OS 프로세스 시작 시각을 확인하지 못해 정확한 패널 등록을 중단했습니다.");
 				refresh();
 				restoreTitle = beginTerminalTitleProbe(ctx, marker);
-				for (let retry = 0; retry < 3; retry++) {
+				let lastFailure = NO_MATCH;
+				for (const [retry, timeout] of BINDING_TIMEOUTS_MS.entries()) {
 					if (!isCurrent() || generation !== attempt) return;
-					const result = await pi.exec("osascript", ["-e", ghosttyBindingScript(marker)], { timeout: 1000, signal });
+					const result = await pi.exec("osascript", ["-e", ghosttyBindingScript(marker)], { timeout, signal });
 					if (!isCurrent() || generation !== attempt) return;
-					if (result.code !== 0 || result.killed) throw new Error(result.stderr || "Ghostty 패널 등록 시간 초과");
-					binding = parseBindingOutput(result.stdout);
-					if (binding) break;
-					if (retry < 2) await sleep(100, undefined, { signal });
+					if (result.code !== 0 || result.killed) lastFailure = result.stderr?.trim() || "Ghostty 패널 등록 시간 초과";
+					else {
+						binding = parseBindingOutput(result.stdout);
+						if (binding) break;
+						lastFailure = NO_MATCH;
+					}
+					if (retry < BINDING_TIMEOUTS_MS.length - 1) await sleep(100, undefined, { signal });
 				}
-				if (!binding) throw new Error("등록 표식과 일치하는 Ghostty 패널이 없습니다. /reload 후 권한·제목 설정을 확인하세요.");
+				if (!binding) throw new Error(lastFailure);
 				rememberOwnTerminal(binding.terminalId);
 				error = undefined;
 			} catch (failure) {
