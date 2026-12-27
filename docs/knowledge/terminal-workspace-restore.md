@@ -15,8 +15,8 @@ applies_to:
   - extensions/fork-panel
 source:
   - user-direction:2026-05-12-workspace-save-restore
-reviewed_at: 2026-12-22
-reviewed_commit: 856ad4f19123bba31d90d50c2bb9c55742def695
+reviewed_at: 2026-12-27
+reviewed_commit: 3e5c8b59ed012746f80a103eca07ba520cdaa0b9
 related:
   - terminal-host-integration
   - fork-panel-spatial-continuity
@@ -31,11 +31,11 @@ related:
 
 snapshot에는 현재 front window의 Ghostty window/tab/terminal ID, 탭 순서, terminal title/cwd, 정확히 연결된 Pi session file, panel label, fork metadata를 저장합니다. 여러 창 전체나 split tree/비율을 capture하는 기능은 아닙니다.
 
-새 Pi process는 공식 `ctx.ui.setTitle()`로 자기 stdout에 짧은 임시 nonce 표식을 표시합니다. 읽기 전용 AppleScript가 **모든 창·탭·terminal**의 제목을 조회해 표식과 일치하는 단 하나의 terminal ID와 window ID를 확인합니다. 현재 focus/selected terminal이나 제목·cwd 유사도로 추정하지 않습니다. host timeout·중복 표식·제한된 재시도 후 미발견은 unbound 사유로 남깁니다. 등록 중 session-title 갱신은 표식을 보존하고, 완료·실패 시 최신 사람이 읽을 수 있는 제목으로 돌립니다. 상시 opaque token, UI monkeypatch, 키 입력은 사용하지 않습니다.
+새 Pi process는 공식 `ctx.ui.setTitle()`로 자기 stdout에 짧은 임시 nonce 표식을 표시합니다. 읽기 전용 AppleScript가 **모든 창·탭·terminal**의 제목을 조회해 표식과 일치하는 단 하나의 terminal ID와 window ID를 확인합니다. 현재 focus/selected terminal이나 제목·cwd 유사도로 추정하지 않습니다. host timeout과 미발견은 제한 시간을 늘려(2·4·8초) 세 번까지 다시 조회하고, 그래도 실패하거나 표식이 중복이면 unbound 사유로 남깁니다. 패널 50개 창에서는 조회가 약 0.9초 걸려, 예전의 1초 단발 제한은 세션 전환 때 넘기 쉬웠습니다. 등록 중 session-title 갱신은 표식을 보존하고, 완료·실패 시 최신 사람이 읽을 수 있는 제목으로 돌립니다. 상시 opaque token, UI monkeypatch, 키 입력은 사용하지 않습니다.
 
 registry는 process nonce별 atomic 파일입니다. 공유 파일 RMW·sessionFile dedupe·24시간 TTL을 쓰지 않습니다. 조용히 열린 패널도 PID 생존·OS 프로세스 시작 시각·exact host ID가 맞으면 포함하고, 죽거나 PID가 재사용된 프로세스와 identity 없는 legacy `active-sessions.json`은 제외합니다. 시작 시각은 locale/timezone을 고정한 OS 조회로 대조하며, 확인할 수 없는 기록은 exact로 승격하지 않습니다. 같은 제목·cwd·header ID를 가진 별도 session 파일은 합치지 않습니다. 프로세스 nonce는 reload에도 유지하되 등록 generation과 현재 ctx를 확인하여 이전 session의 늦은 응답·cleanup이 새 등록을 덮지 못하게 합니다. headless/RPC/subagent/noTTY에서는 등록과 autosave를 실행하지 않습니다.
 
-자동·수동 저장 모두 모든 capture 패널의 정확한 연결과 읽기 전용 v3 header-cwd preflight가 통과해야 complete입니다. 미등록 패널(일반 shell 포함), 중복 binding, 유실·미저장 session 파일이 하나라도 있으면 항목별 사유를 표시하고 **저장과 자동본 삭제를 모두 하지 않습니다**. 이전 runtime 패널은 새 binding 등록을 위해 `/reload`가 필요하며 강제 재시작하거나 최근 대화로 연결을 보완하지 않습니다. 기존 저장본의 미연결·legacy fallback도 복구 때 계속 차단합니다.
+자동·수동 저장에 들어가는 패널은 모두 정확한 연결과 읽기 전용 v3 header-cwd preflight를 통과해야 합니다. 미등록 패널(일반 shell 포함), 중복 binding, 유실·미저장 session 파일은 **그 패널만 빼고 나머지를 저장**하며, 뺀 패널과 사유를 snapshot의 `excluded`와 저장 결과·status·복구 계획에 표시합니다. 패널이 모두 빠져 탭이 비면 그 탭도 빼고, 저장할 패널이 하나도 없을 때만 저장하지 않습니다. 예전에는 하나라도 미등록이면 저장을 통째로 건너뛰어, 2026-12-26 패널 50개 중 1개의 등록 시간 초과로 창 전체 자동 저장이 하루 가까이 멈췄습니다. 이전 runtime 패널은 새 binding 등록을 위해 `/reload`가 필요하며 강제 재시작하거나 최근 대화로 연결을 보완하지 않습니다. 기존 저장본의 미연결·legacy fallback도 복구 때 계속 차단합니다.
 
 ## Autosave Rule
 
@@ -43,9 +43,9 @@ registry는 process nonce별 atomic 파일입니다. 공유 파일 RMW·sessionF
 
 여러 Pi 패널은 같은 slot의 atomic mkdir claim을 경쟁합니다. 한 패널만 capture하고, 시간 경과나 PID 추정으로 다른 소유자의 claim을 탈취하지 않습니다. 실패·crash한 slot도 재실행하지 않지만 다음 정각은 별도 claim이라 계속 저장할 수 있습니다. shutdown/reload는 timer와 진행 중 capture를 취소하며 stale ctx는 재예약·snapshot write를 하지 않습니다. 저장 허용 시각과 lifecycle 유효성은 분리하여, 현재 소유자의 capture가 정각 허용 지연을 넘기면 `capturing`에 남기지 않고 실패·건너뜀 사유를 기록합니다. 종료된 generation은 새 runtime의 상태를 덮어쓰지 않습니다.
 
-정각 사이에 연 패널을 잃지 않도록, 패널이 열리거나(`startup`) 세션이 바뀌어(`new`·`resume`·`fork`) 등록을 마친 Pi가 창을 한 번 더 capture합니다. 탭별 패널·session 파일 구성이 가장 최근 자동 snapshot과 같으면 저장하지 않아 보관 10개를 같은 내용으로 밀어내지 않습니다. `reload`는 패널과 session이 그대로라 제외하고, 복구로 열린 패널도 제외합니다. 복구는 패널을 하나씩 열어 매번 일부만 열린 구성이 보이므로, 이를 저장하면 기존 자동본이 부분 구성으로 밀려납니다. 닫힘은 Pi가 패널 하나를 닫는 것과 앱 종료·재부팅을 구분할 수 없어(둘 다 `quit`) 트리거로 쓰지 않고, 다음 정각이나 다음 열림 저장에 반영됩니다. 다른 패널이 아직 등록 중이면 불완전 capture라 저장하지 않고, 마지막으로 등록을 마친 패널이 완전한 구성을 저장합니다.
+정각 사이에 연 패널을 잃지 않도록, 패널이 열리거나(`startup`) 세션이 바뀌어(`new`·`resume`·`fork`) 등록을 마친 Pi가 창을 한 번 더 capture합니다. 탭별 패널·session 파일 구성이 가장 최근 자동 snapshot과 같으면 저장하지 않아 보관 10개를 같은 내용으로 밀어내지 않습니다. `reload`는 패널과 session이 그대로라 제외하고, 복구로 열린 패널도 제외합니다. 복구는 패널을 하나씩 열어 매번 일부만 열린 구성이 보이므로, 이를 저장하면 기존 자동본이 부분 구성으로 밀려납니다. 닫힘은 Pi가 패널 하나를 닫는 것과 앱 종료·재부팅을 구분할 수 없어(둘 다 `quit`) 트리거로 쓰지 않고, 다음 정각이나 다음 열림 저장에 반영됩니다. 다른 패널이 아직 등록 중이면 그 패널을 뺀 구성을 저장하고, 등록을 마친 패널이 달라진 구성을 다시 저장합니다.
 
-자동 snapshot은 최근 **10개 FIFO**입니다. 새 complete snapshot의 임시파일 write와 atomic rename이 성공한 뒤에만 오래된 `source=auto`를 정리합니다. 예전 `autosave.json` alias와 예전 자동 archive도 이 보관 대상에 포함하지만, 새 alias는 만들지 않습니다. `source=manual`은 이름에 autosave가 있어도 삭제하지 않고, corrupt/unknown 파일과 snapshot 디렉터리 밖의 `restore-sources`·복구 기록도 보존합니다. 불완전 capture나 write/rename 실패에서는 정상본을 삭제하지 않습니다. 완전한 단일 패널 snapshot도 저장하며 이전 다중 패널보다 작다는 이유로 차단하지 않습니다.
+자동 snapshot은 최근 **10개 FIFO**입니다. 새 complete snapshot의 임시파일 write와 atomic rename이 성공한 뒤에만 오래된 `source=auto`를 정리합니다. 예전 `autosave.json` alias와 예전 자동 archive도 이 보관 대상에 포함하지만, 새 alias는 만들지 않습니다. `source=manual`은 이름에 autosave가 있어도 삭제하지 않고, corrupt/unknown 파일과 snapshot 디렉터리 밖의 `restore-sources`·복구 기록도 보존합니다. 저장할 패널이 없거나 write/rename이 실패하면 정상본을 삭제하지 않습니다. 일부 패널을 뺀 저장본도 보관 10개에 들어가므로, 미등록 패널을 오래 두면 그 패널이 들어 있던 자동본은 밀려납니다. 완전한 단일 패널 snapshot도 저장하며 이전 다중 패널보다 작다는 이유로 차단하지 않습니다.
 
 `/workspace list`와 자동완성은 남아 있는 유효한 저장본을 **최신순으로 모두 표시**합니다. 읽기만으로 prune·숨김·복원성 점수 정렬을 하지 않습니다. `--all`은 이전 호출 호환을 위한 no-op이며 help에는 노출하지 않습니다. 번호는 같은 Pi 세션에서 직전에 표시한 목록의 id/path/content hash에 고정됩니다. 파일 변경·삭제 또는 reload 후 목록 기록 부재는 새 순서로 재해석하지 않고 다시 선택하도록 안내합니다.
 
