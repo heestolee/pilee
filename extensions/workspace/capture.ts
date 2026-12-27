@@ -7,12 +7,13 @@ export type GhosttyTerminal = { id: string; index: number; name: string; cwd: st
 export type GhosttyTab = { id: string; index: number; selected: boolean; name: string; terminals: GhosttyTerminal[] };
 export type GhosttyWindow = { id: string; name: string; tabs: GhosttyTab[] };
 
-export function bindCapturedWindow(window: GhosttyWindow, workspaceDir: string): WorkspaceSnapshot["tabs"] {
+/** Panels without an exact live binding are left out and listed, so one broken panel cannot stop saving the rest. */
+export function bindCapturedWindow(window: GhosttyWindow, workspaceDir: string): Pick<WorkspaceSnapshot, "tabs" | "excluded"> {
+	if (!window.id || !window.tabs.length) throw new Error("불완전 capture — Ghostty 창/탭 정보가 없습니다.");
 	const records = readRegistrations(workspaceDir);
-	const issues: string[] = [];
+	const excluded: string[] = [];
 	const seen = new Set<string>();
-	if (!window.id || !window.tabs.length) issues.push("Ghostty 창/탭 정보가 없습니다.");
-	const tabs = window.tabs.map((tab) => ({ ...tab, terminals: tab.terminals.map((term) => {
+	const tabs = window.tabs.map((tab) => ({ ...tab, terminals: tab.terminals.flatMap((term) => {
 		const key = `tab ${tab.index} / panel ${term.index} (${term.id || "ID 없음"})`;
 		try {
 			if (!tab.id || !term.id || seen.has(term.id)) throw new Error("패널 ID 누락·중복");
@@ -23,16 +24,15 @@ export function bindCapturedWindow(window: GhosttyWindow, workspaceDir: string):
 			if (record.error) throw new Error(record.error);
 			const identity = readSessionIdentity(record.sessionFile);
 			if (identity.sessionFile !== record.sessionFile || identity.sessionCwd !== record.cwd) throw new Error("등록 후 session/cwd identity가 변경됨");
-			return { ...term, sessionFile: identity.sessionFile, sessionTitle: record.title, panelLabel: record.panelLabel,
-				forkId: record.forkId, parentSessionFile: record.parentSessionFile, match: "exact" as const };
+			return [{ ...term, sessionFile: identity.sessionFile, sessionTitle: record.title, panelLabel: record.panelLabel,
+				forkId: record.forkId, parentSessionFile: record.parentSessionFile, match: "exact" as const }];
 		} catch (error) {
-			issues.push(`${key}: ${error instanceof Error ? error.message : String(error)}`);
-			return term;
+			excluded.push(`${key} ${term.name}: ${error instanceof Error ? error.message : String(error)}`);
+			return [];
 		}
-	}) }));
-	if (tabs.some((tab) => !tab.terminals.length)) issues.push("패널이 없는 탭이 있습니다.");
-	if (issues.length) throw new Error(`불완전 capture — 저장·자동본 정리를 하지 않습니다. 해당 패널에서 /reload 후 /workspace status를 확인하세요.\n${issues.join("\n")}`);
-	return tabs;
+	}) })).filter((tab) => tab.terminals.length);
+	if (!tabs.length) throw new Error(`불완전 capture — 저장할 수 있는 패널이 없습니다. 해당 패널에서 /reload 후 /workspace status를 확인하세요.\n${excluded.join("\n")}`);
+	return { tabs, excluded };
 }
 
 export function parseGhosttySnapshotOutput(stdout: string): GhosttyWindow {

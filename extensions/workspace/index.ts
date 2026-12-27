@@ -38,6 +38,8 @@ export type WorkspaceSnapshot = {
 	slot?: string;
 	window: { id: string; name: string };
 	tabs: Array<Omit<GhosttyTab, "terminals"> & { terminals: WorkspaceTerminalSnapshot[] }>;
+	/** Panels left out of this save because they had no exact live binding. */
+	excluded?: string[];
 };
 type WorkspaceArgs = {
 	sub: "save" | "restore" | "list" | "status" | "help";
@@ -64,11 +66,16 @@ function buildSessionLaunchCommand(term: WorkspaceTerminalSnapshot): string | un
 function buildSnapshot(window: GhosttyWindow, source: WorkspaceSnapshot["source"], name?: string): WorkspaceSnapshot {
 	const now = Date.now();
 	const label = name?.trim() || `workspace ${displayDate(now)}`;
+	const { tabs, excluded } = bindCapturedWindow(window, WORKSPACE_DIR);
 	return {
 		version: 1, id: `${new Date(now).toISOString().replace(/[-:.]/g, "").slice(0, 15)}-${slugify(label)}-${randomUUID().slice(0, 6)}`,
 		name: label, source, host: "ghostty", createdAt: now, updatedAt: now, complete: true,
-		window: { id: window.id, name: window.name }, tabs: bindCapturedWindow(window, WORKSPACE_DIR),
+		window: { id: window.id, name: window.name }, tabs, ...(excluded?.length ? { excluded } : {}),
 	};
+}
+function renderExcluded(snapshot: Pick<WorkspaceSnapshot, "excluded">): string[] {
+	return snapshot.excluded?.length ? [`제외한 패널 ${snapshot.excluded.length}개 (정확한 등록 없음 — 해당 패널에서 /reload하면 다음 저장부터 포함):`,
+		...snapshot.excluded.map((item) => `- ${item}`)] : [];
 }
 function tokenizeArgs(args: string): string[] {
 	const tokens: string[] = [];
@@ -154,7 +161,7 @@ async function handleRestore(pi: ExtensionAPI, ctx: ExtensionCommandContext, arg
 	const plan = { ...buildRestorePlan(selected.snapshot), source };
 	const report = [
 		`requested target: ${args.target}`, `resolved snapshot: ${selected.snapshot.name} (${source.id})`,
-		`snapshot path: ${source.path}`, `source SHA256: ${source.hash}`, `pinned source: ${source.pinnedPath}`, "", renderPlan(plan),
+		`snapshot path: ${source.path}`, `source SHA256: ${source.hash}`, `pinned source: ${source.pinnedPath}`, ...renderExcluded(selected.snapshot), "", renderPlan(plan),
 	].filter((line): line is string => line !== undefined).join("\n");
 	if (args.dryRun) {
 		ctx.ui.notify("workspace restore dry-run plan을 표시했습니다.", "info");
@@ -188,7 +195,8 @@ Notes:
 - 완전한 새 자동 저장 성공 후 자동본만 최근 10개로 정리합니다. 수동 저장은 별도 보존합니다.
 - 목록과 자동완성은 최신순 전체 목록입니다. 직전 목록의 번호는 같은 세션에서만 사용하며 파일 변경·삭제 시 다시 선택해야 합니다.
 - 패널은 짧은 임시 제목 표식으로 terminal ID에 정확히 등록합니다. 평소 제목은 그대로 유지합니다.
-- 이전 runtime·미등록 패널은 /reload가 필요합니다. 누락·중복 binding이 하나라도 있으면 저장과 자동본 정리를 하지 않습니다.
+- 이전 runtime·미등록 패널은 /reload가 필요합니다. 정확한 binding이 없는 패널은 빼고 나머지를 저장하며, 뺀 패널은 저장 결과·status·복구 계획에 표시합니다.
+- Ghostty 등록 조회가 느리면 제한 시간을 늘려 세 번까지 다시 시도합니다.
 - 기본 restore는 append입니다. 대상을 생략하면 복원하지 않으며 exact id 또는 snapshot 파일 경로도 지정할 수 있습니다.
 - 선택한 source bytes/hash, 전체 header-cwd preflight, 패널별 READY, 동일 source 재실행 차단을 유지합니다.
 - Ghostty가 split tree/비율을 제공하지 않아 패널 배치는 순차 right split으로 근사 복원합니다.`;
@@ -277,13 +285,16 @@ export default function (pi: ExtensionAPI, environment?: RegistrationEnvironment
 					if (runtime !== lifecycle || runtime.signal.aborted || !registration.isCurrent()) return;
 					const { path } = saveCompleteSnapshot(WORKSPACE_DIR, snapshot);
 					const stats = workspaceSnapshotStats(snapshot);
-					ctx.ui.notify(`workspace 저장 완료: ${stats.tabs} tabs / ${stats.matched}/${stats.terminals} sessions`, "info");
-					sendReport(pi, "Workspace 저장 완료", `${snapshot.name} (${snapshot.id}) · manual · ${displayDate(snapshot.updatedAt)}\n\npath: ${path}`); return;
+					const skipped = snapshot.excluded?.length ? ` · 제외 ${snapshot.excluded.length}` : "";
+					ctx.ui.notify(`workspace 저장 완료: ${stats.tabs} tabs / ${stats.matched}/${stats.terminals} sessions${skipped}`, "info");
+					sendReport(pi, "Workspace 저장 완료", [`${snapshot.name} (${snapshot.id}) · manual · ${displayDate(snapshot.updatedAt)}`, "", `path: ${path}`,
+						...renderExcluded(snapshot)].join("\n")); return;
 				}
 				registration.refresh(ctx);
 				let live = "현재 환경은 Ghostty TUI가 아니므로 host를 조회하지 않습니다.";
 				if (supportsRegistration(ctx, environment)) {
-					try { const snapshot = await capture("manual"); const stats = workspaceSnapshotStats(snapshot); live = `현재 Ghostty window: tab ${stats.tabs}, panel ${stats.terminals}, exact session ${stats.matched}`; }
+					try { const snapshot = await capture("manual"); const stats = workspaceSnapshotStats(snapshot);
+						live = [`현재 Ghostty window: tab ${stats.tabs}, panel ${stats.terminals}, exact session ${stats.matched}`, ...renderExcluded(snapshot)].join("\n"); }
 					catch (error) { live = String(error); }
 				}
 				const summaries = listSnapshots(WORKSPACE_DIR);

@@ -45,7 +45,11 @@ test("save uses registered exact identities, never caller metadata or recent-ses
 		await hooks.get("session_start")!({ reason: "startup" }, ctx);
 		for (let n = 0; n < 12; n++) await Promise.resolve();
 		assert.equal(calls, 2); // Registration plus the panel-open capture.
-		assert.equal(listSnapshots(join(root, "workspaces")).length, 0); // The other panel is unregistered, so the open save is incomplete.
+		// The other panel is unregistered, so the open save keeps only the caller and lists the left-out panel.
+		const [opened] = listSnapshots(join(root, "workspaces"));
+		const openedSnapshot = JSON.parse(readFileSync(opened.path, "utf8"));
+		assert.deepEqual(openedSnapshot.tabs[0].terminals.map((term: { sessionFile: string }) => term.sessionFile), [caller]);
+		assert.match(openedSnapshot.excluded.join("\n"), /panel 2.*정확한 live binding 없음/s);
 		assert.doesNotMatch(titles.at(-1)!, /\[pilee:/);
 		writeRegistration(join(root, "workspaces"), {
 			version: 1, pid: process.pid, processStartedAt: readProcessStarts([process.pid]).get(process.pid)!, processToken: "aaa", generation: "foreign", updatedAt: 1,
@@ -62,9 +66,11 @@ test("save uses registered exact identities, never caller metadata or recent-ses
 		const foreignRecord = readRegistrations(join(root, "workspaces")).find((item) => item.generation === "foreign")!;
 		removeRegistration(join(root, "workspaces"), foreignRecord);
 		writeFileSync(join(root, "workspaces", "active-sessions.json"), JSON.stringify({ records: [{ ...foreignRecord, updatedAt: Date.now() }] }));
-		await handler("save incomplete", ctx);
-		assert.match(notices.at(-1)!, /panel 2.*정확한 live binding 없음/s);
-		assert.equal(listSnapshots(join(root, "workspaces")).length, 1);
+		await handler("save partial", ctx);
+		assert.match(notices.at(-1)!, /제외 1/);
+		assert.match(messages.at(-1)!, /제외한 패널 1개.*panel 2.*정확한 live binding 없음/s);
+		const partial = JSON.parse(readFileSync(messages.at(-1)!.match(/path: (.+)/)![1], "utf8"));
+		assert.deepEqual(partial.tabs[0].terminals.map((term: { sessionFile: string }) => term.sessionFile), [caller]);
 		const before = calls;
 		await handler(`restore "${path}" --dry-run`, ctx);
 		assert.match(messages.at(-1)!, /ready 2 \/ blocked 0/);

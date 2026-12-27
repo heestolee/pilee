@@ -81,7 +81,7 @@ test("v3 source-state roundtrip survives registry clearing without modifying ori
 		const snapshot = f.snapshot(1, "manual");
 		snapshot.tabs = bindCapturedWindow({ id: "window", name: "window", tabs: [{ id: "tab", index: 1, selected: true, name: "tab",
 			terminals: files.map((_file, index) => ({ id: `panel-${index}`, index: index + 1, name: "same title", cwd: f.root })),
-		}] }, f.root);
+		}] }, f.root).tabs;
 		const { path } = saveCompleteSnapshot(f.root, snapshot);
 		rmSync(join(f.root, "registrations"), { recursive: true });
 		const plan = planWorkspaceRestore(readSnapshotSelection(path).snapshot, (term) => `pi --session '${term.sessionFile}'`);

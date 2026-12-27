@@ -99,7 +99,7 @@ export async function saveHourlySnapshot(
 		}
 		const result = saveCompleteSnapshot(workspaceDir, { ...snapshot, id, name: `자동 저장 ${new Date(slot).toLocaleString("ko-KR")}`,
 			source: "auto", slot: key, createdAt: slot, updatedAt: slot });
-		report("saved", result);
+		report("saved", snapshot.excluded?.length ? { ...result, excluded: snapshot.excluded } : result);
 		return { saved: true, ...result };
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
