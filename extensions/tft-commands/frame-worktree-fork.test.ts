@@ -55,7 +55,7 @@ test("/frame Step 9 routes fork selection to command-context bridge, not worktre
 	assert.match(source, /runWorktreeForkFromCommandContext/);
 	assert.match(source, /authorizationConsumerId: workspaceAuthorizationConsumerId\(FRAME_FORK_TOOL_NAME, toolCallId\)/);
 	assert.match(source, /afterSwitchFollowUp/);
-	assert.match(source, /result\.status !== "activated" && result\.status !== "switched"/);
+	assert.match(source, /result\.status !== "activated" && result\.status !== "pending" && result\.status !== "switched"/);
 	assert.match(frameSkill, /`frame_worktree_fork` tool/);
 	assert.match(frameSkill, /`worktree_fork` tool이나 사용자 slash `\/wt fork`를 호출하지 말고/);
 	assert.match(frameSkill, /`openTarget` 위치\(`현재 패널 \| 새 탭 \| 오른쪽 패널`\)에서 활성화한다\. 위치는 사용자에게 묻지 않는다/);

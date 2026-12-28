@@ -148,7 +148,6 @@ interface ActivateWorkspacePanelInput {
 	sourceSessionFile?: string;
 	title: string;
 	timeoutMs?: number;
-	timeoutPolicy?: "cancel" | "preserve-pending";
 	activationRoot?: string;
 }
 
@@ -562,7 +561,8 @@ export async function activateWorkspaceInNewPanel(
 		rmSync(prepared.path, { force: true });
 		return activatedResult(input, placement, opened, final);
 	}
-	if (input.timeoutPolicy === "preserve-pending" && (!final || ["prepared", "panel-opened", "ready", "continuing"].includes(final.status))) {
+	// 느린 기동은 실패가 아니다. 닫으면 창만 깜빡이고 처음부터 다시 열어야 하므로 그대로 두고, 준비되면 스스로 이어서 시작한다.
+	if (!final || ["prepared", "panel-opened", "ready", "continuing"].includes(final.status)) {
 		return {
 			status: "pending",
 			reason: `target session이 ${timeoutMs}ms 뒤에도 계속 기동 중입니다. panel을 유지하며 READY 이후 continuation을 자동 실행합니다.`,
@@ -592,7 +592,7 @@ export async function activateWorkspaceInNewPanel(
 		});
 	} catch (error) {
 		return {
-			status: final?.status === "failed" ? "failed" : "blocked",
+			status: final.status === "failed" ? "failed" : "blocked",
 			reason: `target cancellation claim failed; artifacts preserved: ${error instanceof Error ? error.message : String(error)}`,
 			contract: input.contract,
 			placement,
@@ -623,9 +623,7 @@ export async function activateWorkspaceInNewPanel(
 		};
 	}
 
-	const reason = final?.status === "failed"
-		? final.error ?? "target activation failed"
-		: `target READY handshake timeout (${timeoutMs}ms)`;
+	const reason = final.error ?? `target activation is ${final.status}`;
 	const closed = await closePanel(pi, opened.terminalId);
 	if (!closed.closed) {
 		const cleanup: WorkspacePanelActivationCleanup = {
@@ -648,7 +646,7 @@ export async function activateWorkspaceInNewPanel(
 			// Preserve the original descriptor and panel record even when recording cleanup fails.
 		}
 		return {
-			status: final?.status === "failed" ? "failed" : "blocked",
+			status: final.status === "failed" ? "failed" : "blocked",
 			reason: `${reason}; terminal close가 확인되지 않아 target artifacts를 보존합니다.`,
 			contract: input.contract,
 			placement,
@@ -689,7 +687,7 @@ export async function activateWorkspaceInNewPanel(
 		// Terminal close is the deletion safety boundary; keep the descriptor for recovery if finalization fails.
 	}
 	return {
-		status: final?.status === "failed" ? "failed" : "blocked",
+		status: final.status === "failed" ? "failed" : "blocked",
 		reason,
 		contract: input.contract,
 		placement,

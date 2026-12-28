@@ -73,7 +73,6 @@ test("slash /wt fork switches immediately only for the current panel after share
 	assert.match(commandFork, /openTarget === "current"/);
 	assert.match(commandFork, /activateCreatedWorktreeInCurrentPanel\(ctx, \{\s*timing: "now"/);
 	assert.match(commandFork, /activateWorkspaceInNewPanel/);
-	assert.match(commandFork, /timeoutPolicy: "preserve-pending"/);
 	assert.match(commandFork, /activation\.status === "pending"/);
 	assert.match(commandFork, /await createNamedWorktree\(/);
 	assert.ok(commandFork.indexOf("await createNamedWorktree(") < commandFork.indexOf('if (openTarget === "current")'));

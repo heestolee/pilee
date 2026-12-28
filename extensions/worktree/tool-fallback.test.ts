@@ -97,6 +97,8 @@ test("creation failure cleans only a confirmed-closed target and preserves child
 	assert.match(source, /\["worktree", "remove", "--force", worktreePath\]/);
 	assert.match(source, /\["branch", "-D", branchName\]/);
 	for (const block of [workflowFork, createTool, forkTool]) {
+		assert.match(block, /activation\.status === "pending"/);
+		assert.ok(block.indexOf('activation.status === "pending"') < block.indexOf("if (!activation.safeToDeleteTarget)"), "느린 기동은 정리보다 먼저 걸러야 한다");
 		assert.match(block, /if \(!activation\.safeToDeleteTarget\)/);
 		assert.match(block, /preservedActivationTargetSummary/);
 		assert.match(block, /cleanupCreatedSessionFile/);

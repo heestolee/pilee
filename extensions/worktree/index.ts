@@ -882,6 +882,14 @@ function recordActivatedWorktree(
 	});
 }
 
+function pendingActivationText(
+	verb: "created" | "forked",
+	target: { name: string; branchName: string; worktreePath: string },
+	activation: Extract<WorkspacePanelActivationResult, { status: "pending" }>,
+): string {
+	return `⏳ Worktree "${target.name}" ${verb} (${target.branchName}) at ${target.worktreePath}. 새 panel ${activation.panelLabel} (${activation.placement})은 열려 있고 아직 불러오는 중입니다. 준비되면 그 panel이 스스로 작업을 시작하므로 다시 만들거나 닫지 마세요.${activation.anchorNote ? ` ${activation.anchorNote}` : ""}`;
+}
+
 function cleanupCreatedSessionFile(sessionFile: string | undefined): { removed: boolean; error?: string } {
 	if (!sessionFile) return { removed: true };
 	try {
@@ -3003,7 +3011,6 @@ async function handleCommandFork(pi: ExtensionAPI, args: string, ctx: ExtensionC
 		sessionFile: session.sessionFile,
 		sourceSessionFile: getSessionFileFromContext(ctx) ?? undefined,
 		title: `${name} (${branchName})`,
-		timeoutPolicy: "preserve-pending",
 	});
 	if (activation.status === "pending") {
 		const reason = `${activation.reason} · activation descriptor: ${activation.descriptorPath}`;
@@ -3135,6 +3142,11 @@ async function handleWorkflowFork(pi: ExtensionAPI, args: string, ctx: Extension
 		sourceSessionFile,
 		title: `${name} (${branchName})`,
 	});
+	if (activation.status === "pending") {
+		const reason = `${activation.reason} · activation descriptor: ${activation.descriptorPath}`;
+		ctx.ui.notify(`⏳ ${name} forked (${branchName}) → ${activation.panelLabel} ${contract.placement}; session을 계속 불러오는 중이며 READY 뒤 작업을 자동 재개합니다.`, "info");
+		return { status: "pending", reason, name, branch: branchName, path: worktreePath, sessionFile: session.sessionFile, contextMode, framePromotion, activation };
+	}
 	if (activation.status !== "activated") {
 		if (!activation.safeToDeleteTarget) {
 			const reason = `${activation.reason}. ${preservedActivationTargetSummary(activation, worktreePath, session.sessionFile)}`;
@@ -4033,6 +4045,13 @@ export default function (pi: ExtensionAPI) {
 				};
 			}
 
+			if (activation.status === "pending") {
+				return {
+					content: [{ type: "text", text: pendingActivationText("created", { name, branchName, worktreePath }, activation) }],
+					details: { name, branch: branchName, path: worktreePath, activatedInNewPanel: true, activationPending: true, activationTarget: "new-panel", contract, activation, framePromotion },
+				};
+			}
+
 			if (!activation.safeToDeleteTarget) {
 				return {
 					content: [{ type: "text", text: `BLOCKED: worktree_create panel activation 실패 — ${activation.reason}. ${preservedActivationTargetSummary(activation, worktreePath, session.sessionFile)}` }],
@@ -4289,6 +4308,13 @@ export default function (pi: ExtensionAPI) {
 				return {
 					content: [{ type: "text", text: `✓ Worktree "${name}" forked (${branchName}) at ${worktreePath}. Context: ${contextMode}${contextLength ? `, note ${contextLength} chars` : ""}.${frameText} 새 panel ${activation.panelLabel} (${contract.placement})에서 READY/continuation을 확인했습니다.${activation.anchorNote ? ` ${activation.anchorNote}` : ""}` }],
 					details: { name, branch: branchName, path: worktreePath, contextLength, contextMode, activatedInNewPanel: true, activationTarget: "new-panel", contract, activation, framePromotion },
+				};
+			}
+
+			if (activation.status === "pending") {
+				return {
+					content: [{ type: "text", text: pendingActivationText("forked", { name, branchName, worktreePath }, activation) }],
+					details: { name, branch: branchName, path: worktreePath, contextLength, contextMode, activatedInNewPanel: true, activationPending: true, activationTarget: "new-panel", contract, activation, framePromotion },
 				};
 			}
 

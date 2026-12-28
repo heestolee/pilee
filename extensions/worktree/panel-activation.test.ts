@@ -262,33 +262,38 @@ test("preflight block is safe, while host-open failure and unconfirmed close pre
 
 		let closedTerminal = "";
 		let recordRemoved = false;
-		const timeoutRoot = join(f.root, "timeout");
-		const timeout = await activateWorkspaceInNewPanel({} as any, ctx, {
-			contract: contract("panel-ready-timeout"),
+		const failedRoot = join(f.root, "target-failed");
+		const targetFailed = await activateWorkspaceInNewPanel({} as any, ctx, {
+			contract: contract("panel-target-failed"),
 			cwd: f.root,
 			sessionFile: f.targetSession,
 			sourceSessionFile: f.sourceSession,
-			title: "Timeout",
-			activationRoot: timeoutRoot,
-			timeoutMs: 0,
+			title: "Target failed",
+			activationRoot: failedRoot,
 		}, {
-			openPanel: async () => ({ status: "opened", terminalId: "term-timeout", forkId: "fork-timeout", panelLabel: "P2" }),
+			openPanel: async (_hostPi, request) => {
+				await receiveWorkspacePanelActivation({} as any, {
+					cwd: f.root,
+					sessionManager: { getSessionFile: () => f.sourceSession, getCwd: () => f.root },
+				} as any, request.env);
+				return { status: "opened", terminalId: "term-failed", forkId: "fork-failed", panelLabel: "P2" };
+			},
 			closePanel: async (_pi, terminalId) => { closedTerminal = terminalId; return { closed: false, reason: "terminal still alive" }; },
 			removePanelRecord: () => { recordRemoved = true; },
 			sleep: async () => {},
 		});
-		assert.equal(timeout.status, "blocked");
-		assert.match(timeout.reason, /terminal close가 확인되지 않아/);
-		assert.equal(closedTerminal, "term-timeout");
+		assert.equal(targetFailed.status, "failed");
+		assert.match(targetFailed.reason, /terminal close가 확인되지 않아/);
+		assert.equal(closedTerminal, "term-failed");
 		assert.equal(recordRemoved, false);
-		if (timeout.status !== "activated") {
-			assert.equal(timeout.safeToDeleteTarget, false);
-			assert.equal(timeout.cleanup?.terminalClosed, false);
-			assert.equal(timeout.cleanup?.recordRemoved, false);
-			assert.equal(timeout.descriptorPath, join(timeoutRoot, "panel-ready-timeout.json"));
+		if (targetFailed.status !== "activated") {
+			assert.equal(targetFailed.safeToDeleteTarget, false);
+			assert.equal(targetFailed.cleanup?.terminalClosed, false);
+			assert.equal(targetFailed.cleanup?.recordRemoved, false);
+			assert.equal(targetFailed.descriptorPath, join(failedRoot, "panel-target-failed.json"));
 		}
 		assert.equal(switchCalled, false);
-		const preserved = readWorkspacePanelActivation(join(timeoutRoot, "panel-ready-timeout.json"));
+		const preserved = readWorkspacePanelActivation(join(failedRoot, "panel-target-failed.json"));
 		assert.equal(preserved?.status, "cancelling");
 		assert.equal(preserved?.cleanup?.descriptorPreserved, true);
 	} finally {
@@ -313,7 +318,6 @@ test("slow full-session target stays open and dispatches continuation after the 
 			title: "Slow full session",
 			activationRoot,
 			timeoutMs: 0,
-			timeoutPolicy: "preserve-pending",
 		}, {
 			openPanel: async (_hostPi, request) => {
 				activationEnv = request.env ?? {};
@@ -343,26 +347,29 @@ test("slow full-session target stays open and dispatches continuation after the 
 	}
 });
 
-test("timeout cancellation claim wins before a receiver and prevents continuation dispatch", async () => {
+test("cancellation after a target failure prevents a late receiver from dispatching continuation", async () => {
 	const f = fixture();
 	try {
-		const activationRoot = join(f.root, "timeout-wins");
+		const activationRoot = join(f.root, "failed-target");
 		let activationEnv: Record<string, string | undefined> = {};
 		let sent = 0;
 		let receiverStatus = "";
 		const pi = { sendMessage() { sent += 1; } } as any;
 		const result = await activateWorkspaceInNewPanel(pi, {} as any, {
-			contract: contract("timeout-wins", { workflow: "test", customType: "must-not-run", content: "do not run" }),
+			contract: contract("failed-target", { workflow: "test", customType: "must-not-run", content: "do not run" }),
 			cwd: f.root,
 			sessionFile: f.targetSession,
 			sourceSessionFile: f.sourceSession,
-			title: "Timeout wins",
+			title: "Failed target",
 			activationRoot,
-			timeoutMs: 0,
 		}, {
 			openPanel: async (_hostPi, request) => {
 				activationEnv = request.env ?? {};
-				return { status: "opened", terminalId: "term-timeout-wins", forkId: "fork-timeout-wins", panelLabel: "P1" };
+				await receiveWorkspacePanelActivation({} as any, {
+					cwd: f.root,
+					sessionManager: { getSessionFile: () => f.sourceSession, getCwd: () => f.root },
+				} as any, request.env);
+				return { status: "opened", terminalId: "term-failed-target", forkId: "fork-failed-target", panelLabel: "P1" };
 			},
 			closePanel: async () => {
 				const received = await receiveWorkspacePanelActivation(pi, {
@@ -375,17 +382,17 @@ test("timeout cancellation claim wins before a receiver and prevents continuatio
 			removePanelRecord: () => {},
 			sleep: async () => {},
 		});
-		assert.equal(result.status, "blocked");
+		assert.equal(result.status, "failed");
 		assert.equal(receiverStatus, "cancelling");
 		assert.equal(sent, 0);
 		if (result.status !== "activated") assert.equal(result.safeToDeleteTarget, true);
-		assert.equal(readWorkspacePanelActivation(join(activationRoot, "timeout-wins.json"))?.status, "cancelled");
+		assert.equal(readWorkspacePanelActivation(join(activationRoot, "failed-target.json"))?.status, "cancelled");
 	} finally {
 		rmSync(f.root, { recursive: true, force: true });
 	}
 });
 
-test("receiver continuation claim wins before timeout and parent preserves child-owned target", async () => {
+test("parent wait expiring while the target is dispatching keeps the panel open", async () => {
 	const f = fixture();
 	try {
 		let releaseDispatch!: () => void;
@@ -422,11 +429,7 @@ test("receiver continuation claim wins before timeout and parent preserves child
 			removePanelRecord: () => { removeCalled = true; },
 			sleep: async () => {},
 		});
-		assert.equal(result.status, "blocked");
-		if (result.status !== "activated") {
-			assert.equal(result.safeToDeleteTarget, false);
-			assert.match(result.reason, /continuing/);
-		}
+		assert.equal(result.status, "pending");
 		assert.equal(closeCalled, false);
 		assert.equal(removeCalled, false);
 		releaseDispatch();
