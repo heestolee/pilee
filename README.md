@@ -341,7 +341,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 ## Extensions
 
 <!-- PILEE_README_EXTENSIONS_START -->
-67개. 도구를 등록하지 않는 익스텐션(spinner, session-title 등)은 토큰 영향 0.
+68개. 도구를 등록하지 않는 익스텐션(spinner, session-title 등)은 토큰 영향 0.
 
 > `extensions/*`와 `scripts/knowledge.mjs`의 inventory metadata에서 생성됩니다. 변경 후 `node scripts/knowledge.mjs --graph`로 갱신합니다.
 

@@ -1060,6 +1060,7 @@ const README_EXTENSION_GROUPS = [
 		{ name: "tui-ask", ko: "터미널 overlay 질문 도구 — single/multi/text decision gate", en: "Terminal overlay question tool for single/multi/text decision gates" },
 		{ name: "web-access", ko: "Tavily 웹 검색 + URL 콘텐츠 추출 + curator workflow", en: "Tavily web search, URL extraction, and curator workflow" },
 		{ name: "memory-layer", ko: "장기 기억 저장/검색 — 규칙만 매 호출 포함, 작업 기록은 recall로 검색", en: "Long-term memory save/search; rules load every call, work records are found via recall" },
+		{ name: "artifact-archive", ko: "PR·Issue에 첨부한 파일과 답변에 적은 임시 파일을 보관 폴더에 자동 복사", en: "Copies files attached to PRs/issues and temp files named in answers into the archive folder" },
 		{ name: "idle-compaction", ko: "응답이 끝난 뒤 컨텍스트가 50만 토큰을 넘으면 압축", en: "Compacts after a run settles once context exceeds 500k tokens" },
 		{ name: "ember", ko: "불씨(`/ember`) — knowledge 후보 찾기/add/check/refresh friendly entrypoint", en: "Friendly entrypoint for knowledge collect/add/check/refresh" },
 		{ name: "ember-ship", ko: "`/ember-ship` — knowledge stale 해소부터 generated/history/merge까지 닫는 release train", en: "Knowledge maintenance release train from stale resolution to generated/history sync and merge" },
