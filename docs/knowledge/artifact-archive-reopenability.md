@@ -38,8 +38,8 @@ source:
   - user-direction:2026-05-26-session-search-revive-actions
   - user-direction:2026-10-18-local-file-tui-preview
   - user-direction:2026-12-29-keep-work-artifacts
-reviewed_at: 2026-11-30
-reviewed_commit: cbb24ed03cabd5ef758c66e84251ac038ba734b4
+reviewed_at: 2026-12-29
+reviewed_commit: 85487bd918c184e19610970ad4958434ac168ad2
 related:
   - live-artifact-preview-pattern
   - backlog-source-session-provenance
