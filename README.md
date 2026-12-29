@@ -232,6 +232,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 | Type | Surface | Knowledge docs |
 |---|---|---|
 | extension | `extensions/archive-to-html` | [검토 산출물은 다시 열 수 있어야 한다](./docs/knowledge/artifact-archive-reopenability.md)<br>[Backlog는 원 세션 출처를 보존한다](./docs/knowledge/backlog-source-session-provenance.md)<br>[Clean handoff는 compact와 새 세션 사이의 전환 계약이다](./docs/knowledge/clean-handoff-session-continuation.md)<br>[Deterministic fallback은 workflow를 보존한다](./docs/knowledge/deterministic-fallbacks-preserve-workflow.md)<br>[Embedded WebView script는 escape 경계를 보존한다](./docs/knowledge/embedded-webview-script-escape-boundary.md)<br>[완료 선언은 증거 뒤에만 온다](./docs/knowledge/evidence-first-verification-gate.md)<br>[TFT Studio는 TFT 단계를 작업 단위 UI로 묶는다](./docs/knowledge/frame-studio-interactive-decision-ui.md)<br>[Live artifact는 local preview first다](./docs/knowledge/live-artifact-preview-pattern.md)<br>[Private overlay package는 회사·개인 실행 맥락을 담는다](./docs/knowledge/private-overlay-package-boundary.md)<br>[세션 분류는 원본 위의 sidecar다](./docs/knowledge/session-classification-sidecar.md)<br>[Session export는 원본을 보존하는 adapter를 거친다](./docs/knowledge/session-export-source-preservation.md)<br>[터미널 연동은 host adapter로 다룬다](./docs/knowledge/terminal-host-integration.md)<br>[Verify Report와 coverage-aware 증거 검증 흐름](./docs/knowledge/verify-report-workflow.md) |
+| extension | `extensions/artifact-archive` | [검토 산출물은 다시 열 수 있어야 한다](./docs/knowledge/artifact-archive-reopenability.md) |
 | extension | `extensions/auto-commit` | [Auto-commit은 명시 계획만 실행한다](./docs/knowledge/auto-commit-explicit-plan-gate.md)<br>[Repo status polling은 index.lock을 만들지 않도록 조율한다](./docs/knowledge/repo-status-index-lock-coordination.md)<br>[Slice 완료는 commit 후보를 만든다](./docs/knowledge/slice-auto-commit-rhythm.md) |
 | extension | `extensions/backlog` | [검토 산출물은 다시 열 수 있어야 한다](./docs/knowledge/artifact-archive-reopenability.md)<br>[Backlog는 원 세션 출처를 보존한다](./docs/knowledge/backlog-source-session-provenance.md)<br>[Session export는 원본을 보존하는 adapter를 거친다](./docs/knowledge/session-export-source-preservation.md)<br>[색상은 정보 위계다](./docs/knowledge/theme-information-hierarchy.md)<br>[TUI 렌더링 경계에서는 문자열을 신뢰하지 않는다](./docs/knowledge/tui-rendering-sanitization.md) |
 | extension | `extensions/bash-tool-override` | [Bash tool override는 명령 의도와 출력 노이즈를 분리한다](./docs/knowledge/bash-tool-title-output-override.md) |
@@ -410,6 +411,7 @@ slash `/wt new`는 worktree/clean session을 만든 뒤 현재 panel을 exact ta
 | **tui-ask** | 터미널 overlay 질문 도구 — single/multi/text decision gate |
 | **web-access** | Tavily 웹 검색 + URL 콘텐츠 추출 + curator workflow |
 | **memory-layer** | 장기 기억 저장/검색 — 규칙만 매 호출 포함, 작업 기록은 recall로 검색 |
+| **artifact-archive** | PR·Issue에 첨부한 파일과 답변에 적은 임시 파일을 보관 폴더에 자동 복사 |
 | **idle-compaction** | 응답이 끝난 뒤 컨텍스트가 50만 토큰을 넘으면 압축 |
 | **ember** | 불씨(`/ember`) — knowledge 후보 찾기/add/check/refresh friendly entrypoint |
 | **ember-ship** | `/ember-ship` — knowledge stale 해소부터 generated/history/merge까지 닫는 release train |
